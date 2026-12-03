@@ -23,6 +23,8 @@ import com.transvibe.app.media.AudioResampler
 import com.transvibe.app.media.PcmSignalMetrics
 import com.transvibe.app.media.BoundaryReconciler
 import com.transvibe.app.media.Timebase
+import com.transvibe.app.media.SileroVadEngine
+import com.transvibe.app.media.VadWindowResult
 import com.transvibe.app.models.ModelLifecycleManager
 import com.transvibe.app.persistence.JobDao
 import com.transvibe.app.persistence.JobEntity
@@ -169,6 +171,7 @@ class ProcessingOrchestrator(
             val asrCalls = AtomicInteger(0)
             val recognizedSegments = AtomicInteger(0)
             val vadFallbackWindows = AtomicInteger(0)
+            val admissionStats = SpeechAdmissionStats()
 
             coroutineScope {
                 val producer = launch(Dispatchers.IO) {
@@ -204,6 +207,7 @@ class ProcessingOrchestrator(
                                     queuedBytes = queuedBytes,
                                     candidateSegments = candidateSegments,
                                     vadFallbackWindows = vadFallbackWindows,
+                                    admissionStats = admissionStats,
                                     nextIndex = { chunkIdx++ }
                                 )
                                 windowCount = 0
@@ -220,6 +224,7 @@ class ProcessingOrchestrator(
                             queuedBytes = queuedBytes,
                             candidateSegments = candidateSegments,
                             vadFallbackWindows = vadFallbackWindows,
+                            admissionStats = admissionStats,
                             nextIndex = { chunkIdx++ }
                         )
                     }
@@ -289,6 +294,7 @@ class ProcessingOrchestrator(
             val absenceCode = EmptyTranscriptRecovery.classify(
                 decodedFrames.get(), candidateSegments.get(), asrCalls.get(), savedTextSegments
             )
+            Log.i("TransVibeVAD", admissionStats.summary())
             Log.i("TransVibeASR", "job=${jobId.take(8)} decodedFrames=${decodedFrames.get()} candidates=${candidateSegments.get()} fallbackWindows=${vadFallbackWindows.get()} asrCalls=${asrCalls.get()} recognized=${recognizedSegments.get()} saved=$savedTextSegments result=$absenceCode")
             if (absenceCode != "TRANSCRIPT_AVAILABLE") {
                 val message = when (absenceCode) {
@@ -378,19 +384,23 @@ class ProcessingOrchestrator(
         queuedBytes: AtomicInteger,
         candidateSegments: AtomicInteger,
         vadFallbackWindows: AtomicInteger,
+        admissionStats: SpeechAdmissionStats,
         nextIndex: () -> Int
     ) {
-        val regions = vadEngine.detectSpeechRegions(pcm, baseStartUs, profile)
-        val usableRegions = if (regions.isEmpty() && EmptyTranscriptRecovery.isAudibleSpeechCandidate(pcm)) {
-            // One bounded attempt per max-20s window, never for digital silence.
+        val result = if (vadEngine is SileroVadEngine) {
+            vadEngine.detectWithSource(pcm, baseStartUs, profile)
+        } else {
+            VadWindowResult(vadEngine.detectSpeechRegions(pcm, baseStartUs, profile), false)
+        }
+        val decision = SpeechWindowAdmission.plan(pcm, baseStartUs, profile.maxChunkDurationMs, result)
+        admissionStats.recordWindow(pcm.size, result.verifiedNative, decision.reason)
+        if (decision.reason == SpeechAdmissionReason.RMS_RESCUE ||
+            decision.reason == SpeechAdmissionReason.QUIET_NATIVE_RESCUE) {
             vadFallbackWindows.incrementAndGet()
-            Log.w("TransVibeASR", "VAD rejected audible PCM; bounded Whisper fallback window")
-            listOf(com.transvibe.app.domain.SpeechRegion(
-                baseStartUs, baseStartUs + Timebase.samplesToMicros(pcm.size.toLong()), 0.0f
-            ))
-        } else regions
-        if (usableRegions.isEmpty()) return
-        for (region in usableRegions) {
+            Log.w("TransVibeASR", "VAD bounded audio rescue: " + decision.reason.name)
+        }
+        if (decision.regions.isEmpty()) return
+        for (region in decision.regions) {
             val startSample = Timebase.microsToSamples(region.startUs - baseStartUs).toInt().coerceIn(0, pcm.size)
             val endSample = Timebase.microsToSamples(region.endUs - baseStartUs).toInt().coerceIn(startSample, pcm.size)
             if (endSample - startSample < 1600) continue
@@ -411,6 +421,7 @@ class ProcessingOrchestrator(
             try {
                 channel.send(seg)
                 candidateSegments.incrementAndGet()
+                admissionStats.recordDispatched(slice.size)
             } catch (t: Throwable) {
                 seg.close() // Never leak PCM budget on failed channel delivery.
                 throw t

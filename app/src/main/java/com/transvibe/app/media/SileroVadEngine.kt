@@ -48,8 +48,15 @@ class SileroVadEngine(private val context: Context? = null) : VadEngine {
         samples16k: FloatArray,
         baseOffsetUs: Long,
         profile: ModelProfile
-    ): List<SpeechRegion> {
-        if (samples16k.isEmpty()) return emptyList()
+    ): List<SpeechRegion> = detectWithSource(samples16k, baseOffsetUs, profile).regions
+
+    /** Provenance belongs to this exact window, not an installed-model flag. */
+    suspend fun detectWithSource(
+        samples16k: FloatArray,
+        baseOffsetUs: Long,
+        profile: ModelProfile
+    ): VadWindowResult {
+        if (samples16k.isEmpty()) return VadWindowResult(emptyList(), false)
         val coroutine = currentCoroutineContext()
         val detected = withContext(Dispatchers.Default) {
             synchronized(this@SileroVadEngine) {
@@ -86,7 +93,8 @@ class SileroVadEngine(private val context: Context? = null) : VadEngine {
                 }
             }
         }
-        return detected ?: detectEnergyRegions(samples16k, baseOffsetUs, profile)
+        return if (detected != null) VadWindowResult(detected, true)
+        else VadWindowResult(detectEnergyRegions(samples16k, baseOffsetUs, profile), false)
     }
 
     private fun createVad(file: File, profile: ModelProfile): Any {
