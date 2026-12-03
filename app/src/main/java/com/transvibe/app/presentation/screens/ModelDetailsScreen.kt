@@ -75,7 +75,9 @@ fun ModelDetailsScreen(
     val status = rec?.status ?: ModelStatus.NOT_INSTALLED
     var confirmDelete by remember { mutableStateOf(false) }
     var showDownloadDialog by remember { mutableStateOf(false) }
-    var downloadUrl by remember { mutableStateOf("") }
+    var downloadUrl by remember(modelId) {
+        mutableStateOf(if (modelId == ModelCatalog.MOONSHINE_TINY_EN_ID) model.upstreamReference else "")
+    }
     val scheme = MaterialTheme.colorScheme
     val statusColors = LocalStatusColors.current
 

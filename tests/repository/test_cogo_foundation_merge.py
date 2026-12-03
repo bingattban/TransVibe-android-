@@ -71,6 +71,16 @@ class CoGoFoundationContract(unittest.TestCase):
             }:
                 self.assertIn('package com.transvibe.app', target.read_text(encoding='utf-8'))
                 continue
+            # Owner-approved eighth model and shared lifecycle extension.
+            if rel in {
+                'app/src/main/java/com/transvibe/app/domain/Models.kt',
+                'app/src/main/java/com/transvibe/app/models/ModelCatalog.kt',
+                'app/src/main/java/com/transvibe/app/asr/ModelProfiles.kt',
+                'app/src/main/java/com/transvibe/app/asr/AsrRouter.kt',
+                'app/src/main/java/com/transvibe/app/models/ModelLifecycleManager.kt',
+            }:
+                self.assertIn('package com.transvibe.app', target.read_text(encoding='utf-8'))
+                continue
             if rel == 'app/src/main/cpp/whisper_jni.cpp':
                 import json
                 jni_hash=hashlib.sha256(target.read_bytes()).hexdigest()

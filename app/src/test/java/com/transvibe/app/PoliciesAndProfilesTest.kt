@@ -15,10 +15,24 @@ import org.junit.Test
 class PoliciesAndProfilesTest {
 
     @Test
-    fun allSevenModelsHaveIndependentProfiles() {
-        val profiles = ModelCatalog.ALL.map { ModelProfiles.forModel(it.modelId) }
-        assertEquals(7, profiles.size)
+    fun allEightModelsHaveIndependentProfiles() {
+        val catalog = ModelCatalog.ALL
+        val profiles = catalog.map { ModelProfiles.forModel(it.modelId) }
+        assertEquals(8, catalog.size)
+        assertEquals(8, profiles.size)
+        assertEquals(8, catalog.map { it.modelId }.toSet().size)
+        assertEquals(8, profiles.map { it.modelId }.toSet().size)
+        assertEquals(catalog.map { it.modelId }, profiles.map { it.modelId })
+        for (i in profiles.indices) {
+            for (j in i + 1 until profiles.size) {
+                assertNotEquals(profiles[i].modelId, profiles[j].modelId)
+                org.junit.Assert.assertNotSame(profiles[i], profiles[j])
+            }
+        }
         assertNotEquals(ModelProfiles.WHISPER_TINY.modelId, ModelProfiles.WHISPER_BASE.modelId)
+        assertNotEquals(ModelProfiles.MOONSHINE_BASE_AR.modelId, ModelProfiles.MOONSHINE_TINY_EN.modelId)
+        assertEquals(ModelCatalog.MOONSHINE_TINY_EN_ID, ModelProfiles.MOONSHINE_TINY_EN.modelId)
+        assertEquals(com.transvibe.app.domain.FreezeStatus.NOT_STARTED, ModelProfiles.MOONSHINE_TINY_EN.freezeStatus)
     }
 
     @Test

@@ -5,8 +5,8 @@ import com.transvibe.app.domain.EngineType
 import com.transvibe.app.domain.ModelDefinition
 
 /**
- * Immutable catalog of the EXACT SEVEN supported ASR artifacts.
- * No eighth model, no silent quantized substitutes, no arbitrary aliases.
+ * Immutable catalog of the EXACT EIGHT supported ASR artifacts.
+ * Only explicitly approved variants; no silent substitutes or aliases.
  */
 object ModelCatalog {
     const val WHISPER_TINY_ID = "whisper-tiny"
@@ -15,6 +15,7 @@ object ModelCatalog {
     const val WHISPER_MEDIUM_ID = "whisper-medium"
     const val WHISPER_LARGE_V3_TURBO_ID = "whisper-large-v3-turbo"
     const val MOONSHINE_BASE_AR_ID = "moonshine-base-ar"
+    const val MOONSHINE_TINY_EN_ID = "moonshine-tiny-en-int8"
     const val SENSEVOICE_SMALL_INT8_ID = "sensevoice-small-int8"
 
     val ALL: List<ModelDefinition> = listOf(
@@ -113,6 +114,22 @@ object ModelCatalog {
             minStorageMb = 400,
             upstreamReference = "https://github.com/k2-fsa/sherpa-onnx",
             licenseName = "Apache-2.0 / MIT"
+        ),
+        ModelDefinition(
+            modelId = MOONSHINE_TINY_EN_ID,
+            physicalFileName = MoonshineEnglishAssets.ARCHIVE_NAME,
+            displayNameEn = "Moonshine Tiny English INT8",
+            displayNameAr = "مونشاين الإنجليزي السريع (Tiny INT8)",
+            engineType = EngineType.SHERPA_MOONSHINE_EN,
+            artifactFormat = ArtifactFormat.DISTRIBUTION_TAR_BZ2,
+            variant = "Moonshine Tiny English INT8",
+            supportedLanguages = setOf("en"),
+            arabicOnly = false,
+            highMemoryPolicy = false,
+            minRamMb = 1536,
+            minStorageMb = 400,
+            upstreamReference = MoonshineEnglishAssets.DOWNLOAD_URL,
+            licenseName = "MIT"
         ),
         ModelDefinition(
             modelId = SENSEVOICE_SMALL_INT8_ID,

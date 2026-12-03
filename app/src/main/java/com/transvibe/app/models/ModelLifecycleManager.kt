@@ -13,6 +13,7 @@ import com.transvibe.app.domain.ModelDefinition
 import com.transvibe.app.domain.ModelExporter
 import com.transvibe.app.domain.ModelStatus
 import com.transvibe.app.domain.ModelVerifier
+import com.transvibe.app.nativebridge.MoonshineEnglishSession
 import com.transvibe.app.nativebridge.SherpaNativeBridge
 import com.transvibe.app.nativebridge.WhisperNativeBridge
 import kotlinx.coroutines.Dispatchers
@@ -105,6 +106,9 @@ class ModelLifecycleManager(
         expectedModel: ModelDefinition,
         onProgress: (Long, Long) -> Unit = { _, _ -> }
     ): Result<InstalledModelRecord> = withContext(Dispatchers.IO) {
+        if (isLeased(expectedModel.modelId)) {
+            return@withContext Result.failure(IllegalStateException("Model is currently leased by an active job"))
+        }
         if (!httpsUrl.startsWith("https://", ignoreCase = true)) {
             updateStatus(expectedModel.modelId, ModelStatus.FAILED, ErrorCode.MODEL_UNTRUSTED)
             return@withContext Result.failure(SecurityException("HTTPS is required for model downloads"))
@@ -169,7 +173,7 @@ class ModelLifecycleManager(
             }
 
             val res = verifyAndActivateStaged(stageDir, stagedFile, expectedModel)
-            if (res.isSuccess) stageDir.deleteRecursively()
+            if (res.isSuccess || expectedModel.artifactFormat == ArtifactFormat.DISTRIBUTION_TAR_BZ2) stageDir.deleteRecursively()
             res
         } catch (t: Throwable) {
             updateStatus(expectedModel.modelId, ModelStatus.FAILED, ErrorCode.TRANSFER_INTERRUPTED)
@@ -236,7 +240,10 @@ class ModelLifecycleManager(
         expectedModel: ModelDefinition
     ): Result<InstalledModelRecord> {
         updateStatus(expectedModel.modelId, ModelStatus.VERIFYING, null)
-        val installContentDir = File(stageDir, "content").apply { mkdirs() }
+        val installContentDir = File(stageDir, "content").apply {
+            if (expectedModel.artifactFormat == ArtifactFormat.DISTRIBUTION_TAR_BZ2 && exists()) deleteRecursively()
+            mkdirs()
+        }
         when (expectedModel.artifactFormat) {
             ArtifactFormat.GGML_BIN -> {
                 GgmlHeaderValidator.validate(stagedFile).getOrElse { err ->
@@ -257,6 +264,15 @@ class ModelLifecycleManager(
                     }
                 }
                 validateZipModelManifest(expectedModel, installContentDir).getOrElse { err ->
+                    updateStatus(expectedModel.modelId, ModelStatus.CORRUPT, ErrorCode.MISSING_MODEL_ASSET)
+                    return Result.failure(err)
+                }
+            }
+            ArtifactFormat.DISTRIBUTION_TAR_BZ2 -> {
+                val unpacked = MoonshineEnglishAssets.installArchive(
+                    stagedFile, installContentDir, currentCoroutineContext()
+                )
+                unpacked.getOrElse { err ->
                     updateStatus(expectedModel.modelId, ModelStatus.CORRUPT, ErrorCode.MISSING_MODEL_ASSET)
                     return Result.failure(err)
                 }
@@ -312,6 +328,7 @@ class ModelLifecycleManager(
                 if (hasPre && hasEnc && hasDec) Result.success(Unit)
                 else Result.failure(IllegalStateException("MISSING_MODEL_ASSET: Incomplete Moonshine bundle"))
             }
+            EngineType.SHERPA_MOONSHINE_EN -> MoonshineEnglishAssets.resolve(dir).map { Unit }
             EngineType.SHERPA_SENSEVOICE -> {
                 val hasOnnx = files.any { it.extension == "onnx" || it.extension == "ort" }
                 if (hasOnnx) Result.success(Unit)
@@ -335,6 +352,9 @@ class ModelLifecycleManager(
                     WhisperNativeBridge.nativeFree(handle)
                     Result.success(Unit)
                 }
+            }
+            EngineType.SHERPA_MOONSHINE_EN -> {
+                MoonshineEnglishSession.open(dir, 2).map { session -> session.close() }
             }
             EngineType.SHERPA_MOONSHINE_AR, EngineType.SHERPA_SENSEVOICE -> {
                 if (!SherpaNativeBridge.isSherpaAarPresent()) {
@@ -412,6 +432,10 @@ class ModelLifecycleManager(
                         if (!bin.exists()) return@withContext Result.failure(IllegalStateException("GGML file missing"))
                         FileInputStream(bin).use { it.copyTo(out, 64 * 1024) }
                     }
+                    ArtifactFormat.DISTRIBUTION_TAR_BZ2 -> {
+                        MoonshineEnglishAssets.resolve(dir).getOrThrow()
+                        FileInputStream(File(dir, model.physicalFileName)).use { it.copyTo(out, 64 * 1024) }
+                    }
                     ArtifactFormat.DISTRIBUTION_ZIP -> {
                         ZipOutputStream(out.buffered()).use { zos ->
                             val buf = ByteArray(64 * 1024)
@@ -452,6 +476,8 @@ class ModelLifecycleManager(
     private fun resolvePrimaryArtifact(model: ModelDefinition, dir: File): File? {
         return when (model.artifactFormat) {
             ArtifactFormat.GGML_BIN -> File(dir, model.physicalFileName).takeIf { it.exists() }
+            ArtifactFormat.DISTRIBUTION_TAR_BZ2 -> MoonshineEnglishAssets.resolve(dir)
+                .getOrNull()?.let { File(dir, model.physicalFileName) }
             ArtifactFormat.DISTRIBUTION_ZIP -> dir.walkTopDown()
                 .firstOrNull { it.isFile && (it.extension == "onnx" || it.extension == "ort") }
         }

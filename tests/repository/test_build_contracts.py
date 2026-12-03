@@ -130,6 +130,12 @@ class Phase00SourceProtection(unittest.TestCase):
         # Unrelated app code/data must remain byte-identical.
         import csv
         expected_modified = {
+            'app/src/main/java/com/transvibe/app/domain/Models.kt',
+            'app/src/main/java/com/transvibe/app/models/ModelCatalog.kt',
+            'app/src/main/java/com/transvibe/app/asr/ModelProfiles.kt',
+            'app/src/main/java/com/transvibe/app/asr/AsrRouter.kt',
+            'app/src/main/java/com/transvibe/app/models/ModelLifecycleManager.kt',
+            'MODEL_MANIFEST.md',
             'CODE_ON_THE_GO_BUILD.md',
             'README_AR.md',
             'README_EN.md',
@@ -147,6 +153,8 @@ class Phase00SourceProtection(unittest.TestCase):
             # CI-discovered source-language routing bug fixed during Phase 01.
             'app/src/main/java/com/transvibe/app/domain/Policies.kt',
             'app/src/test/java/com/transvibe/app/ModelCatalogTest.kt',
+            # Owner-approved eighth model: strengthen the profile isolation test.
+            'app/src/test/java/com/transvibe/app/PoliciesAndProfilesTest.kt',
             # 20-Nov phone log: protect 2-channel audio against phase cancellation.
             'app/src/main/java/com/transvibe/app/media/AudioResampler.kt',
             # On-device Whisper Tiny 41s/41s translation-stall regression.

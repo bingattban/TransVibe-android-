@@ -94,7 +94,7 @@ fun ModelLibraryScreen(
         ) {
             ScreenHeroHeader(
                 title = if (isArabic) "إدارة النماذج" else "Model Manager",
-                subtitle = if (isArabic) "النماذج السبعة المعتمدة وحزم الترجمة المحلية" else "Manage the 7 supported models & translation packs",
+                subtitle = if (isArabic) "النماذج الثمانية المدعومة وحزم الترجمة المحلية" else "Manage the 8 supported models & translation packs",
                 icon = Icons.Rounded.Tune
             )
 
@@ -154,8 +154,8 @@ fun ModelLibraryScreen(
             )
             1 -> ModelCategoryList(
                 title = if (isArabic) "نماذج Moonshine" else "Moonshine Models",
-                subtitle = if (isArabic) "نموذج عربي سريع ومحلي عبر Sherpa-ONNX" else "Fast on-device Arabic ASR via Sherpa-ONNX",
-                models = ModelCatalog.ALL.filter { it.engineType == EngineType.SHERPA_MOONSHINE_AR },
+                subtitle = if (isArabic) "نماذج تفريغ عربية وإنجليزية محلية عبر Sherpa-ONNX" else "Fast on-device Arabic and English ASR via Sherpa-ONNX",
+                models = ModelCatalog.ALL.filter { it.engineType == EngineType.SHERPA_MOONSHINE_AR || it.engineType == EngineType.SHERPA_MOONSHINE_EN },
                 records = records,
                 selectedModelId = selectedModel.modelId,
                 isArabic = isArabic,

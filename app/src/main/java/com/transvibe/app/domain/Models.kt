@@ -5,12 +5,14 @@ import kotlinx.serialization.Serializable
 enum class EngineType {
     WHISPER_CPP,
     SHERPA_MOONSHINE_AR,
+    SHERPA_MOONSHINE_EN,
     SHERPA_SENSEVOICE
 }
 
 enum class ArtifactFormat {
     GGML_BIN,
-    DISTRIBUTION_ZIP
+    DISTRIBUTION_ZIP,
+    DISTRIBUTION_TAR_BZ2
 }
 
 enum class ModelStatus {
