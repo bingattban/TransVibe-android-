@@ -4,7 +4,9 @@ import android.net.Uri
 import android.util.Log
 import com.transvibe.app.asr.AsrRouter
 import com.transvibe.app.asr.ModelProfiles
-import com.transvibe.app.diagnostics.JobTelemetry
+import com.transvibe.app.diagnostics.ProcessingPerformance
+import com.transvibe.app.diagnostics.PerformanceStage
+import com.transvibe.app.diagnostics.PerformanceOutcome
 import com.transvibe.app.domain.AudioDecoder
 import com.transvibe.app.domain.AudioSegment
 import com.transvibe.app.domain.CacheInvalidationPolicy
@@ -84,7 +86,6 @@ class ProcessingOrchestrator(
         existingJobId: String? = null
     ): Result<String> {
         val jobId = existingJobId ?: UUID.randomUUID().toString()
-        val telemetry = JobTelemetry(jobId, model.modelId)
         val startedMs = System.currentTimeMillis()
 
         RoutingPolicy.resolveLanguageCompatibility(model, sourceLang, targetLang).getOrElse {
@@ -107,10 +108,20 @@ class ProcessingOrchestrator(
         val asrEngine = asrRouter.createEngineFor(model)
         modelLifecycle.acquireLease(model.modelId)
 
+        val telemetry = ProcessingPerformance(
+            clockMs = { android.os.SystemClock.elapsedRealtime() },
+            pssKb = { android.os.Debug.getPss() },
+            thermal = { thermalStatus() }
+        )
+        var outcome = PerformanceOutcome.FAILED
         try {
-            val inspection = decoder.inspect(mediaUri).getOrElse { return Result.failure(it) }
+            telemetry.sample(force = true)
+            val inspection = telemetry.measure(PerformanceStage.INSPECT) {
+                decoder.inspect(mediaUri)
+            }.getOrElse { return Result.failure(it) }
 
             val existing = jobDao.getJob(jobId)
+            telemetry.setInput(inspection.durationUs / 1000L, existing != null)
             val resumeFromUs = if (existing != null) {
                 val snap = SessionSnapshot(
                     jobId = existing.jobId,
@@ -170,7 +181,9 @@ class ProcessingOrchestrator(
                 )
             )
 
-            asrEngine.open(model, installedPath, profile).getOrElse { err ->
+            telemetry.measure(PerformanceStage.MODEL_OPEN) {
+                asrEngine.open(model, installedPath, profile)
+            }.getOrElse { err ->
                 jobDao.updateProgress(jobId, JobState.FAILED.name, resumeFromUs, System.currentTimeMillis())
                 return Result.failure(err)
             }
@@ -189,6 +202,7 @@ class ProcessingOrchestrator(
             val recognizedSegments = AtomicInteger(0)
             val vadFallbackWindows = AtomicInteger(0)
             val admissionStats = SpeechAdmissionStats()
+            val streamingStarted = telemetry.now()
 
             try {
                 coroutineScope {
@@ -277,7 +291,11 @@ class ProcessingOrchestrator(
                             val cooling = ProcessingResourcePolicy.cooldownMillis(thermalStatus())
                             if (cooling > 0L) delay(cooling)
                             asrCalls.incrementAndGet()
-                            val res = asrEngine.transcribe(seg, sourceLang).getOrThrow()
+                            telemetry.sample()
+                            val res = telemetry.measure(PerformanceStage.ASR) {
+                                asrEngine.transcribe(seg, sourceLang).getOrThrow()
+                            }
+                            telemetry.sample()
                             val recognized = res.segments.filter { it.text.isNotBlank() }
                             recognizedSegments.addAndGet(recognized.size)
                             // Only counts and timings in Android logs: never private transcript text.
@@ -310,6 +328,9 @@ class ProcessingOrchestrator(
             } finally {
                 // Releases all queued but undelivered segments, including cancelled sends.
                 channel.cancel()
+                telemetry.record(PerformanceStage.STREAM, streamingStarted)
+                telemetry.recordPcm(pcmBudget.peakBytes, pcmBudget.activeBytes)
+                telemetry.sample()
                 Log.i("TransVibeResources", "peakPcmBytes=" + pcmBudget.peakBytes +
                     " remainingPcmBytes=" + pcmBudget.activeBytes)
             }
@@ -344,12 +365,18 @@ class ProcessingOrchestrator(
                     totalAudioMs, totalAudioMs, System.currentTimeMillis() - startedMs,
                     asrEngine.engineId, model.modelId
                 )
-                val trRes = retranslateCachedTranscript(jobId, sourceLang, targetLang) { completed, total ->
+                val translationStart = telemetry.now()
+                val trRes = try {
+                    retranslateCachedTranscript(jobId, sourceLang, targetLang) { completed, total ->
+                    telemetry.sample()
                     _progress.value = ProcessingProgress(
                         jobId, JobState.TRANSLATING, "Translation $completed/$total",
                         totalAudioMs, totalAudioMs, System.currentTimeMillis() - startedMs,
                         asrEngine.engineId, model.modelId
                     )
+                }
+                } finally {
+                    telemetry.record(PerformanceStage.TRANSLATE, translationStart)
                 }
                 if (trRes.isFailure) {
                     val error = trRes.exceptionOrNull() ?: IllegalStateException("Translation stage failed")
@@ -370,9 +397,10 @@ class ProcessingOrchestrator(
                 totalAudioMs, totalAudioMs, System.currentTimeMillis() - startedMs,
                 asrEngine.engineId, model.modelId
             )
-            telemetry.markCompleted(System.currentTimeMillis() - startedMs)
+            outcome = PerformanceOutcome.COMPLETED
             return Result.success(jobId)
         } catch (ce: CancellationException) {
+            outcome = PerformanceOutcome.CANCELLED
             asrEngine.cancelActive()
             val cur = jobDao.getJob(jobId)
             jobDao.updateProgress(jobId, JobState.INTERRUPTED_RECOVERABLE.name, cur?.lastCheckpointUs ?: 0L, System.currentTimeMillis())
@@ -395,9 +423,18 @@ class ProcessingOrchestrator(
             return Result.failure(t)
         } finally {
             try {
-                asrEngine.close()
+                try {
+                    asrEngine.close()
+                } finally {
+                    try { vadEngine.close() } finally { modelLifecycle.releaseLease(model.modelId) }
+                }
+            } catch (t: Throwable) {
+                if (outcome == PerformanceOutcome.COMPLETED) outcome = PerformanceOutcome.FAILED
+                throw t
             } finally {
-                try { vadEngine.close() } finally { modelLifecycle.releaseLease(model.modelId) }
+                telemetry.sample(force = true)
+                Log.i("TransVibePerf", "job=${jobId.take(8)} model=${model.modelId} threads=${resourcePlan.threads} " +
+                    telemetry.summary(outcome))
             }
         }
     }
