@@ -27,8 +27,12 @@ class EmptyTranscriptRecoveryContracts(unittest.TestCase):
     def test_fallback_is_bounded_and_never_uses_all_silence(self):
         s = source("app/src/main/java/com/transvibe/app/processing/ProcessingOrchestrator.kt")
         p = source("app/src/main/java/com/transvibe/app/processing/EmptyTranscriptRecovery.kt")
-        self.assertIn("if (regions.isEmpty() && EmptyTranscriptRecovery.isAudibleSpeechCandidate(pcm))", s)
-        self.assertIn("Timebase.samplesToMicros(pcm.size.toLong())", s)
+        admission = source("app/src/main/java/com/transvibe/app/processing/SpeechWindowAdmission.kt")
+        self.assertIn("SpeechWindowAdmission.plan(pcm, baseStartUs, profile.maxChunkDurationMs, result)", s)
+        self.assertIn("!EmptyTranscriptRecovery.isAudibleSpeechCandidate(pcm)", admission)
+        self.assertIn("Timebase.samplesToMicros(pcm.size.toLong())", admission)
+        self.assertIn("result.verifiedNative && !quiet", admission)
+        self.assertIn("SpeechAdmissionReason.RMS_RESCUE", admission)
         self.assertIn("fun isAudibleSpeechCandidate(", p)
         self.assertIn("isFinite()", p)
 
