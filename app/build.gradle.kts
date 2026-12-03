@@ -510,6 +510,23 @@ listOf(
                 check(whisper != null && whisper.size > 0L) {
                     "APK RUNTIME CHECK FAILED: verified ARM64 Whisper JNI missing from APK"
                 }
+                if (fileTree("libs") { include("sherpa-onnx-*.aar") }.files.isNotEmpty()) {
+                    val sherpaRequired = setOf(
+                        "Lcom/k2fsa/sherpa/onnx/OfflineRecognizer;",
+                        "Lcom/k2fsa/sherpa/onnx/OfflineMoonshineModelConfig;",
+                        "Lcom/k2fsa/sherpa/onnx/Vad;",
+                        "Lcom/k2fsa/sherpa/onnx/SileroVadModelConfig;"
+                    )
+                    check(defined.containsAll(sherpaRequired)) {
+                        "APK RUNTIME CHECK FAILED: missing Sherpa ASR/VAD class definitions"
+                    }
+                    for (library in listOf("libonnxruntime.so", "libsherpa-onnx-jni.so")) {
+                        val entry = apk.getEntry("lib/arm64-v8a/" + library)
+                        check(entry != null && entry.size > 0L) {
+                            "APK RUNTIME CHECK FAILED: missing ARM64 Sherpa library " + library
+                        }
+                    }
+                }
                 logger.lifecycle(
                     "APK RUNTIME CHECK PASS: " + variant + ", " +
                         dexEntries.size + " DEX files, ML Kit, AndroidX and ARM64 Whisper present"
