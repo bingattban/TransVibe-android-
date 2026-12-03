@@ -71,6 +71,13 @@ class CoGoFoundationContract(unittest.TestCase):
             }:
                 self.assertIn('package com.transvibe.app', target.read_text(encoding='utf-8'))
                 continue
+            # Owner-approved Silero runtime integration; behavior is covered by dedicated tests.
+            if rel == 'app/src/main/java/com/transvibe/app/media/SileroVadEngine.kt':
+                source = target.read_text(encoding='utf-8')
+                self.assertIn('class SileroVadEngine', source)
+                self.assertIn('detectEnergyRegions(', source)
+                self.assertIn('SileroSpeechRegions.plan(', source)
+                continue
             # Owner-approved eighth model and shared lifecycle extension.
             if rel in {
                 'app/src/main/java/com/transvibe/app/domain/Models.kt',
@@ -152,6 +159,9 @@ class CoGoFoundationContract(unittest.TestCase):
                 )
                 self.assertIn(theme_addition, content)
                 original = content.replace(theme_addition, '', 1).replace(addition, '', 1)
+                vad_controls = re.compile(r'    // BEGIN auxiliary Silero VAD controls\n.*?    // END auxiliary Silero VAD controls\n\n', re.S)
+                self.assertEqual(len(vad_controls.findall(original)), 1)
+                original = vad_controls.sub('', original, count=1)
                 self.assertEqual(hashlib.sha256(original.encode('utf-8')).hexdigest(),
                                  item['sha256'], 'Unexpected non-freeze changes in ViewModel')
                 continue

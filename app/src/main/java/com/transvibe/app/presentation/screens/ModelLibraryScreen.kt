@@ -1,5 +1,7 @@
 package com.transvibe.app.presentation.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -72,17 +74,23 @@ fun ModelLibraryScreen(
     val selectedModel by viewModel.selectedModel.collectAsState()
     val transferMsg by viewModel.modelTransferProgress.collectAsState()
     val packs by viewModel.translationPacks.collectAsState()
+    val vadInstalled by viewModel.vadInstalled.collectAsState()
+    val vadPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) viewModel.installVadModel(uri)
+    }
     var section by rememberSaveable { mutableIntStateOf(0) }
 
     val sections = listOf(
         "0" to "Whisper",
         "1" to "Moonshine",
         "2" to "SenseVoice",
-        "3" to (if (isArabic) "حزم الترجمة" else "Translation Packs")
+        "3" to (if (isArabic) "حزم الترجمة" else "Translation Packs"),
+        "4" to "Silero VAD"
     )
 
     LaunchedEffect(Unit) {
         viewModel.refreshTranslationPacks()
+        viewModel.refreshVadModel()
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -172,6 +180,30 @@ fun ModelLibraryScreen(
                 onActivate = { viewModel.selectModel(it) },
                 onOpenDetails = onModelClick
             )
+            4 -> LazyColumn(
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item {
+                    SectionHeader("Silero VAD", if (isArabic) "كشف الكلام المحلي" else "Local speech detection")
+                }
+                item {
+                    GlassCard(highlighted = vadInstalled) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("silero_vad.onnx", fontWeight = FontWeight.Bold)
+                            Text(if (vadInstalled) (if (isArabic) "مثبت وتم التحقق من بصمته" else "Installed, checksum verified")
+                                else (if (isArabic) "غير مثبت — التنزيل اختياري" else "Not installed — optional download"))
+                            Text(if (isArabic) "الحجم 644 كيلوبايت. لا يضاف إلى التطبيق تلقائياً." else "644 KB. Not bundled or downloaded automatically.")
+                            FilledTonalButton(onClick = { viewModel.installVadModel(null) }, enabled = transferMsg == null, modifier = Modifier.fillMaxWidth()) {
+                                Text(if (isArabic) "تنزيل من المصدر الرسمي" else "Download official model")
+                            }
+                            FilledTonalButton(onClick = { vadPicker.launch(arrayOf("*/*")) }, enabled = transferMsg == null, modifier = Modifier.fillMaxWidth()) {
+                                Text(if (isArabic) "استيراد من الهاتف" else "Import from phone")
+                            }
+                        }
+                    }
+                }
+            }
             else -> TranslationPacksListContent(
                 packs = packs,
                 isArabic = isArabic,

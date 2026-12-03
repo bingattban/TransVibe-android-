@@ -362,8 +362,11 @@ class ProcessingOrchestrator(
             )
             return Result.failure(t)
         } finally {
-            asrEngine.close()
-            modelLifecycle.releaseLease(model.modelId)
+            try {
+                asrEngine.close()
+            } finally {
+                try { vadEngine.close() } finally { modelLifecycle.releaseLease(model.modelId) }
+            }
         }
     }
 
