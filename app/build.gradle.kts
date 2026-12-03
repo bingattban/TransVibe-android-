@@ -264,6 +264,9 @@ dependencies {
     implementation(libs.mlkit.translate)
     implementation(libs.mlkit.language.id)
 
+    // Stream official TAR.BZ2 model archives without embedding model weights.
+    implementation(libs.commons.compress)
+
     // Android AAR/JAR files copied manually to app/libs/ before UI Build.
     // Sherpa AAR already packages its own JNI libraries; do not extract .so again.
     implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar", "*.jar"))))
