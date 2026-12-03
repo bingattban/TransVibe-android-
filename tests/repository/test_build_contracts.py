@@ -134,6 +134,10 @@ class Phase00SourceProtection(unittest.TestCase):
             'app/src/main/java/com/transvibe/app/models/ModelCatalog.kt',
             'app/src/main/java/com/transvibe/app/asr/ModelProfiles.kt',
             'app/src/main/java/com/transvibe/app/asr/AsrRouter.kt',
+            # Stage 07: persistent native sessions; all other original sources remain guarded.
+            'app/src/main/java/com/transvibe/app/nativebridge/SherpaNativeBridge.kt',
+            'app/src/main/java/com/transvibe/app/asr/MoonshineArabicEngine.kt',
+            'app/src/main/java/com/transvibe/app/asr/SenseVoiceEngine.kt',
             'app/src/main/java/com/transvibe/app/models/ModelLifecycleManager.kt',
             'MODEL_MANIFEST.md',
             'CODE_ON_THE_GO_BUILD.md',
