@@ -17,8 +17,7 @@ import kotlinx.coroutines.withContext
 class MoonshineArabicEngine : AsrEngine {
     override val engineId: String = "sherpa_moonshine_ar"
     private var activeModel: ModelDefinition? = null
-    private var activeProfile: ModelProfile? = null
-    private var installedPath: String? = null
+    private var session: SherpaNativeBridge.Session? = null
 
     override fun supportedCapabilities(model: ModelDefinition): Set<String> = setOf("ar")
 
@@ -27,15 +26,14 @@ class MoonshineArabicEngine : AsrEngine {
         installedPath: String,
         profile: ModelProfile
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (!SherpaNativeBridge.isSherpaAarPresent()) {
-            return@withContext Result.failure(
-                IllegalStateException("NATIVE_LIBRARY_NOT_FOUND: sherpa-onnx AAR not bundled in app/libs/")
-            )
+        close()
+        if (model.engineType != com.transvibe.app.domain.EngineType.SHERPA_MOONSHINE_AR || profile.modelId != model.modelId) {
+            return@withContext Result.failure(IllegalArgumentException("Wrong Moonshine Arabic model/profile"))
         }
-        this@MoonshineArabicEngine.activeModel = model
-        this@MoonshineArabicEngine.activeProfile = profile
-        this@MoonshineArabicEngine.installedPath = installedPath
-        Result.success(Unit)
+        SherpaNativeBridge.openSession(installedPath, true, profile.defaultThreads, "ar").map {
+            session = it
+            activeModel = model
+        }
     }
 
     override suspend fun transcribe(
@@ -43,8 +41,7 @@ class MoonshineArabicEngine : AsrEngine {
         languageHint: String?
     ): Result<AsrResult> = withContext(Dispatchers.Default) {
         val model = activeModel ?: return@withContext Result.failure(IllegalStateException("MoonshineArabicEngine not opened"))
-        val profile = activeProfile ?: return@withContext Result.failure(IllegalStateException("Profile missing"))
-        val dir = installedPath ?: return@withContext Result.failure(IllegalStateException("Model path missing"))
+        val recognizer = session ?: return@withContext Result.failure(IllegalStateException("Moonshine Arabic session missing"))
 
         if (languageHint != null && languageHint != "auto" && languageHint != "ar") {
             return@withContext Result.failure(
@@ -52,14 +49,8 @@ class MoonshineArabicEngine : AsrEngine {
             )
         }
         val startMs = System.currentTimeMillis()
-        val text = SherpaNativeBridge.transcribeWithSherpaReflection(
-            installedDir = dir,
-            samples16k = segment.pcmSamples,
-            sampleRateHz = segment.sampleRateHz,
-            isMoonshine = true,
-            threads = profile.defaultThreads,
-            languageHint = "ar"
-        ).getOrElse { return@withContext Result.failure(it) }
+        val text = recognizer.transcribe(segment.pcmSamples, segment.sampleRateHz)
+            .getOrElse { return@withContext Result.failure(it) }.text
 
         val elapsedMs = System.currentTimeMillis() - startMs
         val seg = TranscriptSegment(
@@ -74,7 +65,7 @@ class MoonshineArabicEngine : AsrEngine {
         )
         Result.success(
             AsrResult(
-                segments = listOf(seg),
+                segments = if (text.isBlank()) emptyList() else listOf(seg),
                 detectedLanguage = "ar",
                 inferenceDurationMs = elapsedMs,
                 engineId = engineId,
@@ -86,8 +77,9 @@ class MoonshineArabicEngine : AsrEngine {
     override fun cancelActive() {}
 
     override fun close() {
+        val old = session
+        session = null
         activeModel = null
-        activeProfile = null
-        installedPath = null
+        old?.close()
     }
 }

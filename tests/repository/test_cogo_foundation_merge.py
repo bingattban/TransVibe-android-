@@ -78,6 +78,16 @@ class CoGoFoundationContract(unittest.TestCase):
                 self.assertIn('detectEnergyRegions(', source)
                 self.assertIn('SileroSpeechRegions.plan(', source)
                 continue
+            # Stage 07: audited persistent Sherpa sessions, covered by lifecycle tests.
+            if rel in {
+                'app/src/main/java/com/transvibe/app/nativebridge/SherpaNativeBridge.kt',
+                'app/src/main/java/com/transvibe/app/asr/MoonshineArabicEngine.kt',
+                'app/src/main/java/com/transvibe/app/asr/SenseVoiceEngine.kt',
+            }:
+                source = target.read_text(encoding='utf-8')
+                self.assertIn('openSession(', source)
+                self.assertIn('close()', source)
+                continue
             # Owner-approved eighth model and shared lifecycle extension.
             if rel in {
                 'app/src/main/java/com/transvibe/app/domain/Models.kt',
