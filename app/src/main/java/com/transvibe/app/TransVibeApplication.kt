@@ -10,6 +10,7 @@ import com.transvibe.app.models.ModelLifecycleManager
 import com.transvibe.app.persistence.TransVibeDatabase
 import com.transvibe.app.persistence.UserPreferencesStore
 import com.transvibe.app.platform.ThermalMonitor
+import com.transvibe.app.platform.ProcessingResourceMonitor
 import com.transvibe.app.processing.ProcessingOrchestrator
 import com.transvibe.app.subtitles.SrtVttExporter
 import com.transvibe.app.subtitles.SubtitleEditorRepository
@@ -41,7 +42,9 @@ class AppContainer(app: Application) {
             translationPackManager = translationPackManager,
             modelLifecycle = modelLifecycle,
             jobDao = database.jobDao(),
-            transcriptDao = database.transcriptDao()
+            transcriptDao = database.transcriptDao(),
+            resourceSnapshot = { ProcessingResourceMonitor(app, thermalMonitor).snapshot() },
+            thermalStatus = { runCatching { thermalMonitor.currentThermalStatus() }.getOrDefault(0) }
         )
     }
 }

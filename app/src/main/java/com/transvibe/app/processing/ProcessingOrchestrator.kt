@@ -9,7 +9,6 @@ import com.transvibe.app.domain.AudioDecoder
 import com.transvibe.app.domain.AudioSegment
 import com.transvibe.app.domain.CacheInvalidationPolicy
 import com.transvibe.app.domain.JobState
-import com.transvibe.app.domain.MemoryBudgetPolicy
 import com.transvibe.app.domain.ModelDefinition
 import com.transvibe.app.domain.ProcessingProgress
 import com.transvibe.app.domain.Resampler
@@ -63,7 +62,11 @@ class ProcessingOrchestrator(
     private val translationPackManager: TranslationPackManager,
     private val modelLifecycle: ModelLifecycleManager,
     private val jobDao: JobDao,
-    private val transcriptDao: TranscriptDao
+    private val transcriptDao: TranscriptDao,
+    private val resourceSnapshot: () -> ProcessingResourceSnapshot = {
+        ProcessingResourceSnapshot(Runtime.getRuntime().availableProcessors())
+    },
+    private val thermalStatus: () -> Int = { 0 }
 ) {
     private val _progress = MutableStateFlow<ProcessingProgress?>(null)
     val progress: StateFlow<ProcessingProgress?> = _progress.asStateFlow()
@@ -89,7 +92,15 @@ class ProcessingOrchestrator(
         val installedPath = installed?.installedPath
             ?: return Result.failure(IllegalStateException("MODEL_NOT_INSTALLED: ${model.physicalFileName}"))
 
-        val profile = ModelProfiles.forModel(model.modelId)
+        val configuredProfile = ModelProfiles.forModel(model.modelId)
+        val device = resourceSnapshot()
+        val resourcePlan = ProcessingResourcePolicy.plan(configuredProfile, model.highMemoryPolicy, device)
+        // Keep model quality, version and stored baseline unchanged; cap only job-local threads.
+        val profile = configuredProfile.copy(defaultThreads = resourcePlan.threads)
+        Log.i("TransVibeResources", "model=" + model.modelId +
+            " cores=" + device.availableProcessors + " threads=" + resourcePlan.threads +
+            " availableRamMb=" + device.availableRamMb + " thermal=" + device.thermalStatus +
+            " queueCapacity=" + resourcePlan.queueCapacity)
         val asrEngine = asrRouter.createEngineFor(model)
         modelLifecycle.acquireLease(model.modelId)
 
@@ -164,8 +175,11 @@ class ProcessingOrchestrator(
             if (resampler is AudioResampler) resampler.reset()
 
             val totalAudioMs = inspection.durationUs / 1000L
-            val channel = Channel<AudioSegment>(capacity = MemoryBudgetPolicy.DEFAULT_CHANNEL_CAPACITY)
-            val queuedBytes = AtomicInteger(0)
+            val pcmBudget = PcmQueueBudget(resourcePlan.queueCapacity)
+            val channel = Channel<AudioSegment>(
+                capacity = resourcePlan.queueCapacity,
+                onUndeliveredElement = { it.close() }
+            )
             val decodedFrames = AtomicInteger(0)
             val candidateSegments = AtomicInteger(0)
             val asrCalls = AtomicInteger(0)
@@ -173,9 +187,10 @@ class ProcessingOrchestrator(
             val vadFallbackWindows = AtomicInteger(0)
             val admissionStats = SpeechAdmissionStats()
 
-            coroutineScope {
+            try {
+                coroutineScope {
                 val producer = launch(Dispatchers.IO) {
-                    val maxWindowSamples = 16_000 * 20
+                    val maxWindowSamples = ProcessingResourcePolicy.MAX_WINDOW_SAMPLES
                     val windowBuf = FloatArray(maxWindowSamples)
                     var windowCount = 0
                     var windowStartUs = resumeFromUs
@@ -204,7 +219,7 @@ class ProcessingOrchestrator(
                                     baseStartUs = windowStartUs,
                                     profile = profile,
                                     channel = channel,
-                                    queuedBytes = queuedBytes,
+                                    pcmBudget = pcmBudget,
                                     candidateSegments = candidateSegments,
                                     vadFallbackWindows = vadFallbackWindows,
                                     admissionStats = admissionStats,
@@ -221,7 +236,7 @@ class ProcessingOrchestrator(
                             baseStartUs = windowStartUs,
                             profile = profile,
                             channel = channel,
-                            queuedBytes = queuedBytes,
+                            pcmBudget = pcmBudget,
                             candidateSegments = candidateSegments,
                             vadFallbackWindows = vadFallbackWindows,
                             admissionStats = admissionStats,
@@ -256,6 +271,8 @@ class ProcessingOrchestrator(
                                     "finite=${levels.valid} sourceLang=$sourceLang"
                             )
                             check(levels.valid) { "ASR_INVALID_PCM: decoded audio contains non-finite samples" }
+                            val cooling = ProcessingResourcePolicy.cooldownMillis(thermalStatus())
+                            if (cooling > 0L) delay(cooling)
                             asrCalls.incrementAndGet()
                             val res = asrEngine.transcribe(seg, sourceLang).getOrThrow()
                             val recognized = res.segments.filter { it.text.isNotBlank() }
@@ -286,6 +303,12 @@ class ProcessingOrchestrator(
 
                 producer.join()
                 consumer.join()
+                }
+            } finally {
+                // Releases all queued but undelivered segments, including cancelled sends.
+                channel.cancel()
+                Log.i("TransVibeResources", "peakPcmBytes=" + pcmBudget.peakBytes +
+                    " remainingPcmBytes=" + pcmBudget.activeBytes)
             }
 
             // Do not enter TRANSLATING or mark COMPLETED without an actual
@@ -381,7 +404,7 @@ class ProcessingOrchestrator(
         baseStartUs: Long,
         profile: com.transvibe.app.domain.ModelProfile,
         channel: Channel<AudioSegment>,
-        queuedBytes: AtomicInteger,
+        pcmBudget: PcmQueueBudget,
         candidateSegments: AtomicInteger,
         vadFallbackWindows: AtomicInteger,
         admissionStats: SpeechAdmissionStats,
@@ -404,26 +427,24 @@ class ProcessingOrchestrator(
             val startSample = Timebase.microsToSamples(region.startUs - baseStartUs).toInt().coerceIn(0, pcm.size)
             val endSample = Timebase.microsToSamples(region.endUs - baseStartUs).toInt().coerceIn(startSample, pcm.size)
             if (endSample - startSample < 1600) continue
-            val slice = pcm.copyOfRange(startSample, endSample)
-            val byteSize = slice.size * 4
-            while (queuedBytes.get() + byteSize > MemoryBudgetPolicy.MAX_QUEUED_PCM_BYTES) {
-                delay(25L)
-            }
-            val seg = AudioSegment(
-                index = nextIndex(),
-                startUs = region.startUs,
-                endUs = region.endUs,
-                pcmSamples = slice,
-                vadConfidence = region.confidence,
-                onRelease = { queuedBytes.addAndGet(-byteSize) }
-            )
-            queuedBytes.addAndGet(byteSize)
+            val byteSize = (endSample - startSample) * 4
+            val lease = pcmBudget.reserve(byteSize)
             try {
+                val slice = pcm.copyOfRange(startSample, endSample)
+                val seg = AudioSegment(
+                    index = nextIndex(),
+                    startUs = region.startUs,
+                    endUs = region.endUs,
+                    pcmSamples = slice,
+                    vadConfidence = region.confidence,
+                    onRelease = { lease.close() }
+                )
                 channel.send(seg)
                 candidateSegments.incrementAndGet()
                 admissionStats.recordDispatched(slice.size)
             } catch (t: Throwable) {
-                seg.close() // Never leak PCM budget on failed channel delivery.
+                // Idempotent lease handles both a failed send and onUndeliveredElement.
+                lease.close()
                 throw t
             }
         }
