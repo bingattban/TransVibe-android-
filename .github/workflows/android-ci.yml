@@ -50,6 +50,8 @@ jobs:
           test -n "$SDKM"
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" 'platforms;android-36' 'ndk;28.2.13676358'
+      - name: Provision and verify pinned Sherpa ONNX Android runtime
+        run: python3 tools/provision_sherpa_runtime.py
       - name: Run tests without packaging an APK
         run: |
           chmod +x gradlew
@@ -100,6 +102,8 @@ jobs:
           test -n "$SDKM"
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" 'platforms;android-36' 'ndk;28.2.13676358'
+      - name: Provision and verify pinned Sherpa ONNX Android runtime
+        run: python3 tools/provision_sherpa_runtime.py
       - name: Restore signing keystore securely (never publish it)
         env:
           SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
@@ -159,11 +163,14 @@ jobs:
       - name: Package full source for Code On The Go graphical build
         run: |
           git archive --format=zip --output=TransVibe-CodeOnTheGo-source.zip HEAD
+          zip -q TransVibe-CodeOnTheGo-source.zip app/libs/sherpa-onnx-1.13.5.aar
           python3 - <<'PY'
           import zipfile
           with zipfile.ZipFile('TransVibe-CodeOnTheGo-source.zip') as z:
               assert 'app/libs/arm64-v8a/libtransvibe_whisper.so' in z.namelist()
               assert 'app/libs/native-provenance.json' in z.namelist()
+              import hashlib
+              assert hashlib.sha256(z.read('app/libs/sherpa-onnx-1.13.5.aar')).hexdigest() == '6419cd8bc983e0c4fab06067f0fe0313fdc0f7103818ac1e7a08d50787b7a82b'
               assert 'release.properties' not in z.namelist()
           PY
       - name: Upload exactly two APKs and a source project ZIP
