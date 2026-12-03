@@ -55,7 +55,7 @@ jobs:
       - name: Run tests without packaging an APK
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon :app:testDebugUnitTest
+          bash tools/retry_gradle_resolution.sh ./gradlew --no-daemon :app:testDebugUnitTest
 
   native-compat:
     name: Real ARM64 JNI and native provenance compatibility
@@ -133,8 +133,8 @@ jobs:
           # invocation can interleave generated JSON and leave an empty file.
           # Keep the test-first gate, then build variants one by one without
           # reusing a potentially damaged Gradle task-output cache.
-          ./gradlew --no-daemon --no-build-cache --stacktrace :app:assemblePreview
-          ./gradlew --no-daemon --no-build-cache --stacktrace :app:assembleRelease
+          bash tools/retry_gradle_resolution.sh ./gradlew --no-daemon --no-build-cache --stacktrace :app:assemblePreview
+          bash tools/retry_gradle_resolution.sh ./gradlew --no-daemon --no-build-cache --stacktrace :app:assembleRelease
       - name: Verify signatures, app identities and same certificate
         env:
           EXPECTED_CERT_SHA256: ${{ vars.TRANSVIBE_SIGNING_CERT_SHA256 }}

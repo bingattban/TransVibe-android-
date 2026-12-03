@@ -22,12 +22,14 @@ mlkitCommon = "18.11.0"
 mlkitTranslate = "17.0.3"
 mlkitLanguageId = "17.0.6"
 documentfile = "1.0.1"
+commonsCompress = "1.28.0"
 junit = "4.13.2"
 coroutinesTest = "1.9.0"
 androidxJunit = "1.2.1"
 espressoCore = "3.6.1"
 
 [libraries]
+commons-compress = { group = "org.apache.commons", name = "commons-compress", version.ref = "commonsCompress" }
 androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
 androidx-constraintlayout = { group = "androidx.constraintlayout", name = "constraintlayout", version.ref = "constraintlayout" }
 android-material = { group = "com.google.android.material", name = "material", version.ref = "material" }
