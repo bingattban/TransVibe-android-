@@ -26,6 +26,12 @@ class TranslationPipeline(private val engine: TranslationEngine) {
     // Never download language packs silently while video processing is active.
     // Cache readiness for one sequential translation pipeline/job.
     private val readyPairs = mutableSetOf<Pair<String, String>>()
+    private data class MemoKey(val source: String, val target: String, val text: String)
+    private val memo = BoundedTranslationCache<MemoKey, String>(128)
+    var cacheHits: Int = 0
+        private set
+    var engineCalls: Int = 0
+        private set
 
     private suspend fun boundedTranslate(
         segmentId: String, text: String, source: String, target: String
@@ -49,9 +55,27 @@ class TranslationPipeline(private val engine: TranslationEngine) {
             }
             readyPairs.add(pair)
         }
+        // Exact input and language pair only; do not normalize or concatenate cues.
+        // Keep this cache inside one pipeline/job and never retain oversized text.
+        val key = MemoKey(source, target, text)
+        if (text.length <= 2048) {
+            memo.get(key)?.let { cached ->
+                cacheHits++
+                return Result.success(TranslationResult(segmentId, cached, source, target, 0L))
+            }
+        }
+        engineCalls++
         return try {
-            withTimeoutOrNull(60_000L) { engine.translate(segmentId, text, source, target) }
+            val result = withTimeoutOrNull(60_000L) { engine.translate(segmentId, text, source, target) }
                 ?: Result.failure(IllegalStateException("TRANSLATION_TIMEOUT: $source->$target after 60 seconds"))
+            val translated = result.getOrNull()
+            if (translated != null && translated.sourceLanguage == source && translated.targetLanguage == target) {
+                val output = translated.translatedText
+                if (text.length <= 2048 && output.length <= 2048 && output.isNotBlank()) {
+                    memo.getOrCreate(key) { output }
+                }
+            }
+            result
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
         } catch (t: Throwable) {

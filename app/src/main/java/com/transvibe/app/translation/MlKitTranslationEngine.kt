@@ -22,8 +22,11 @@ import kotlinx.coroutines.withContext
  */
 class MlKitTranslationEngine : TranslationEngine {
     private val mutex = Mutex()
-    private var activeTranslator: Translator? = null
-    private var activePair: Pair<String, String>? = null
+    // A two-stage job alternates source->English and English->Arabic.
+    // Keep at most two clients; all translation tasks remain serialized.
+    private val translators = BoundedTranslationCache<Pair<String, String>, Translator>(2) {
+        runCatching { it.close() }
+    }
 
     override suspend fun isPackInstalled(sourceLang: String, targetLang: String): Boolean =
         withContext(Dispatchers.IO) {
@@ -48,9 +51,12 @@ class MlKitTranslationEngine : TranslationEngine {
                     .setTargetLanguage(dst)
                     .build()
                 val translator = Translation.getClient(options)
-                translator.downloadModelIfNeeded(DownloadConditions.Builder().build()).await()
-                translator.close()
-                Result.success(Unit)
+                try {
+                    translator.downloadModelIfNeeded(DownloadConditions.Builder().build()).await()
+                    Result.success(Unit)
+                } finally {
+                    translator.close()
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
@@ -78,16 +84,14 @@ class MlKitTranslationEngine : TranslationEngine {
             val startMs = System.currentTimeMillis()
             try {
                 val pair = src to dst
-                if (activePair != pair || activeTranslator == null) {
-                    activeTranslator?.close()
+                val translator = translators.getOrCreate(pair) {
                     val options = TranslatorOptions.Builder()
                         .setSourceLanguage(src)
                         .setTargetLanguage(dst)
                         .build()
-                    activeTranslator = Translation.getClient(options)
-                    activePair = pair
+                    Translation.getClient(options)
                 }
-                val translated = activeTranslator!!.translate(text).await()
+                val translated = translator.translate(text).await()
                 val normalized = if (targetLang.equals("ar", ignoreCase = true)) {
                     ArabicTextNormalizer.normalize(translated)
                 } else {
@@ -110,10 +114,11 @@ class MlKitTranslationEngine : TranslationEngine {
         }
     }
 
+    /** Called at the end of a translation job; serialize cleanup with other callers. */
+    suspend fun releaseIdleTranslators() = mutex.withLock { translators.clear() }
+
     override fun close() {
-        activeTranslator?.close()
-        activeTranslator = null
-        activePair = null
+        translators.clear()
     }
 
     companion object {
