@@ -78,6 +78,18 @@ class CoGoFoundationContract(unittest.TestCase):
                 self.assertIn('detectEnergyRegions(', source)
                 self.assertIn('SileroSpeechRegions.plan(', source)
                 continue
+            if rel == 'app/src/main/java/com/transvibe/app/TransVibeApplication.kt':
+                # Stage 08: verify only the injected resource-monitor wiring changed.
+                source = target.read_text(encoding='utf-8')
+                self.assertIn('resourceSnapshot = { ProcessingResourceMonitor(app, thermalMonitor).snapshot() }', source)
+                source = source.replace('import com.transvibe.app.platform.ProcessingResourceMonitor\n', '', 1)
+                source = source.replace(
+                    '            transcriptDao = database.transcriptDao(),\n'
+                    '            resourceSnapshot = { ProcessingResourceMonitor(app, thermalMonitor).snapshot() },\n'
+                    '            thermalStatus = { runCatching { thermalMonitor.currentThermalStatus() }.getOrDefault(0) }',
+                    '            transcriptDao = database.transcriptDao()', 1)
+                self.assertEqual(hashlib.sha256(source.encode()).hexdigest(), item['sha256'])
+                continue
             # Stage 07: audited persistent Sherpa sessions, covered by lifecycle tests.
             if rel in {
                 'app/src/main/java/com/transvibe/app/nativebridge/SherpaNativeBridge.kt',
