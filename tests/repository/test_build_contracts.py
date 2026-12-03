@@ -130,6 +130,12 @@ class Phase00SourceProtection(unittest.TestCase):
         # Unrelated app code/data must remain byte-identical.
         import csv
         expected_modified = {
+            'app/src/main/java/com/transvibe/app/domain/Models.kt',
+            'app/src/main/java/com/transvibe/app/models/ModelCatalog.kt',
+            'app/src/main/java/com/transvibe/app/asr/ModelProfiles.kt',
+            'app/src/main/java/com/transvibe/app/asr/AsrRouter.kt',
+            'app/src/main/java/com/transvibe/app/models/ModelLifecycleManager.kt',
+            'MODEL_MANIFEST.md',
             'CODE_ON_THE_GO_BUILD.md',
             'README_AR.md',
             'README_EN.md',

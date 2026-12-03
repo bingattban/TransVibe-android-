@@ -10,8 +10,8 @@ import org.junit.Test
 class ModelCatalogTest {
 
     @Test
-    fun catalogContainsExactlySevenApprovedArtifacts() {
-        assertEquals(7, ModelCatalog.ALL.size)
+    fun catalogContainsExactlyEightSupportedArtifacts() {
+        assertEquals(8, ModelCatalog.ALL.size)
         val expectedFiles = setOf(
             "ggml-base.bin",
             "ggml-large-v3-turbo.bin",
@@ -19,17 +19,32 @@ class ModelCatalogTest {
             "ggml-small.bin",
             "ggml-tiny.bin",
             "moonshine-base-ar.zip",
+            "sherpa-onnx-moonshine-tiny-en-int8.tar.bz2",
             "sensevoice-small-int8.zip"
         )
         assertEquals(expectedFiles, ModelCatalog.ALL.map { it.physicalFileName }.toSet())
     }
 
     @Test
-    fun rejectsEighthOrQuantizedSubstituteArtifacts() {
+    fun rejectsUnapprovedOrQuantizedSubstituteArtifacts() {
         assertFalse(ModelCatalog.isAllowedFileName("ggml-small-q5_1.bin"))
         assertFalse(ModelCatalog.isAllowedFileName("whisper-base.en.bin"))
         assertFalse(ModelCatalog.isAllowedFileName("custom-model.bin"))
         assertTrue(ModelCatalog.isAllowedFileName("ggml-tiny.bin"))
+    }
+
+    @Test
+    fun moonshineEnglishUsesExactArchiveAndEnglishOnly() {
+        val moon = ModelCatalog.findById(ModelCatalog.MOONSHINE_TINY_EN_ID)!!
+        assertEquals(setOf("en"), moon.supportedLanguages)
+        assertEquals(com.transvibe.app.domain.ArtifactFormat.DISTRIBUTION_TAR_BZ2, moon.artifactFormat)
+        assertTrue(ModelCatalog.isAllowedFileName("sherpa-onnx-moonshine-tiny-en-int8.tar.bz2"))
+        assertFalse(ModelCatalog.isAllowedFileName("sherpa-onnx-moonshine-tiny-en-int8.zip"))
+        assertTrue(RoutingPolicy.resolveLanguageCompatibility(moon, "en", "ar").isSuccess)
+        assertTrue(RoutingPolicy.resolveLanguageCompatibility(moon, "ar", "en").isFailure)
+        assertTrue(RoutingPolicy.resolveLanguageCompatibility(moon, "fr", "en").isFailure)
+        assertTrue(com.transvibe.app.asr.AsrRouter().createEngineFor(moon) is com.transvibe.app.asr.MoonshineEnglishEngine)
+        assertEquals(moon.modelId, com.transvibe.app.asr.ModelProfiles.forModel(moon.modelId).modelId)
     }
 
     @Test

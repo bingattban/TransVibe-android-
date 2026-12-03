@@ -12,7 +12,7 @@ Native builder: https://github.com/bingattban/TransVibe-so-
 - After every required gate succeeds, create **exactly two signed APK variants**: `Preview` (`com.transvibe.app.preview`) and `Release` (`com.transvibe.app`). Both use the SAME owner's keystore, certificate and key alias.
 - Fail closed if any test, native contract, signing input, APK identity, or signing certificate check fails. Only then may GitHub Actions squash-merge an internal ready PR into `main`, without bypassing branch protection. After merging, workflow_dispatch rebuilds against the merged main SHA.
 - The GitHub Actions artifact also contains `TransVibe-CodeOnTheGo-source.zip`, with verified native libraries and source, for GUI Build on the owner's ARM64 Android phone. This ZIP does NOT include private signing keys; to sign a local Release/Preview on the phone, configure the same private keystore separately on the device.
-- APK signing/inference quality are separate gates: creating a signed Release variant for the **first model** is not final acceptance of all seven ASR models.
+- APK signing/inference quality are separate gates: creating a signed Release variant for the **first model** is not final acceptance of all supported ASR models.
 - Do not commit signing secrets, release.properties, model weights, or generated caches.
 
 **Merge automation is conditional, not unconditional.** It remains blocked while native source/provenance, CI tests or the required signing configuration are missing.

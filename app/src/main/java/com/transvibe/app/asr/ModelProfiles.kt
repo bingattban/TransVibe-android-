@@ -5,7 +5,7 @@ import com.transvibe.app.domain.ModelProfile
 import com.transvibe.app.models.ModelCatalog
 
 /**
- * Seven completely isolated, versioned model profiles.
+ * Eight completely isolated, versioned model profiles.
  * Modifying Tiny NEVER alters Base/Small/Medium/Turbo, Moonshine, or SenseVoice.
  */
 object ModelProfiles {
@@ -113,6 +113,24 @@ object ModelProfiles {
         freezeStatus = FreezeStatus.NOT_STARTED
     )
 
+    // Independent candidate profile; device speed/quality acceptance remains pending.
+    val MOONSHINE_TINY_EN = ModelProfile(
+        modelId = ModelCatalog.MOONSHINE_TINY_EN_ID,
+        profileVersion = 1,
+        minThreads = 2,
+        maxThreads = 4,
+        defaultThreads = 2,
+        maxChunkDurationMs = 15_000L,
+        vadSilenceMs = 450L,
+        vadMinSpeechMs = 250L,
+        vadPaddingMs = 150L,
+        vadThreshold = 0.50f,
+        greedyOnly = true,
+        beamSize = 1,
+        resetContextPerChunk = true,
+        freezeStatus = FreezeStatus.NOT_STARTED
+    )
+
     val SENSEVOICE_SMALL_INT8 = ModelProfile(
         modelId = ModelCatalog.SENSEVOICE_SMALL_INT8_ID,
         profileVersion = 1,
@@ -137,6 +155,7 @@ object ModelProfiles {
         ModelCatalog.WHISPER_MEDIUM_ID to WHISPER_MEDIUM,
         ModelCatalog.WHISPER_LARGE_V3_TURBO_ID to WHISPER_LARGE_V3_TURBO,
         ModelCatalog.MOONSHINE_BASE_AR_ID to MOONSHINE_BASE_AR,
+        ModelCatalog.MOONSHINE_TINY_EN_ID to MOONSHINE_TINY_EN,
         ModelCatalog.SENSEVOICE_SMALL_INT8_ID to SENSEVOICE_SMALL_INT8
     )
 

@@ -11,6 +11,7 @@ class AsrRouter {
     fun createEngineFor(model: ModelDefinition): AsrEngine = when (model.engineType) {
         EngineType.WHISPER_CPP -> WhisperEngine()
         EngineType.SHERPA_MOONSHINE_AR -> MoonshineArabicEngine()
+        EngineType.SHERPA_MOONSHINE_EN -> MoonshineEnglishEngine()
         EngineType.SHERPA_SENSEVOICE -> SenseVoiceEngine()
     }
 }
