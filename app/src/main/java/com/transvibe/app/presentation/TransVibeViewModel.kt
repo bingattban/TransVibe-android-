@@ -155,6 +155,31 @@ class TransVibeViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    // BEGIN auxiliary Silero VAD controls
+    val vadInstalled = container.vadEngine.installed
+
+    fun refreshVadModel() {
+        viewModelScope.launch { container.vadEngine.refreshModel() }
+    }
+
+    fun installVadModel(uri: Uri?) {
+        if (modelTransferJob?.isActive == true) return
+        modelTransferJob = viewModelScope.launch {
+            try {
+                _modelTransferProgress.value = "Silero VAD: 0%"
+                container.vadEngine.installModel(uri) { bytes ->
+                    _modelTransferProgress.value = "Silero VAD: " +
+                        (bytes * 100 / com.transvibe.app.media.SileroVadModelStore.SIZE) + "%"
+                }.onFailure { err ->
+                    _recoveryError.value = err.message ?: "Silero VAD installation failed"
+                }
+            } finally {
+                _modelTransferProgress.value = null
+            }
+        }
+    }
+    // END auxiliary Silero VAD controls
+
     fun cancelModelTransfer() {
         modelTransferJob?.cancel()
         _modelTransferProgress.value = null

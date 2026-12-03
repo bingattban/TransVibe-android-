@@ -1,25 +1,48 @@
 package com.transvibe.app.media
 
 import android.content.Context
+import android.content.res.AssetManager
+import android.net.Uri
+import android.util.Log
+import com.transvibe.app.asr.ModelProfiles
 import com.transvibe.app.domain.ModelProfile
 import com.transvibe.app.domain.SpeechRegion
 import com.transvibe.app.domain.VadEngine
-import com.transvibe.app.nativebridge.SherpaNativeBridge
 import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
 import kotlin.math.sqrt
 
-/**
- * Silence-aware VAD chunk planner.
- * Uses real Sherpa-ONNX Silero VAD when silero_vad.onnx is present in filesDir/aux_models/vad/
- * and Sherpa AAR is bundled; otherwise falls back cleanly to profile-calibrated RMS speech detection.
- */
+/** Verified optional Silero model, with the original RMS fallback when unavailable.
+ * A pinned Sherpa recognizer is reused across independent PCM windows in a job. */
 class SileroVadEngine(private val context: Context? = null) : VadEngine {
+    private val store = context?.let { SileroVadModelStore(it) }
+    private val _installed = MutableStateFlow(false)
+    val installed = _installed.asStateFlow()
+    private var session: Any? = null
+    private var activeProfile: ModelProfile? = null
+    private var activeModified = -1L
+    private var failedThisJob = false
 
-    fun isSileroOnnxAvailable(): Boolean {
-        val ctx = context ?: return false
-        val modelFile = File(ctx.filesDir, "aux_models/vad/silero_vad.onnx")
-        return modelFile.exists() && SherpaNativeBridge.isSherpaAarPresent()
+    suspend fun refreshModel() = withContext(Dispatchers.IO) {
+        _installed.value = store?.isVerified() == true
     }
+
+    suspend fun installModel(uri: Uri?, onProgress: (Long) -> Unit): Result<Unit> {
+        val modelStore = store ?: return Result.failure(IllegalStateException("No Android context"))
+        return modelStore.install(uri, onProgress) { staged ->
+            // Native smoke test before replacement. Use the baseline profile only for validation.
+            val vad = createVad(staged, ModelProfiles.WHISPER_TINY)
+            vad.javaClass.getMethod("release").invoke(vad)
+        }.also { refreshModel() }
+    }
+
+    fun isSileroOnnxAvailable(): Boolean = store?.isVerified() == true
 
     override suspend fun detectSpeechRegions(
         samples16k: FloatArray,
@@ -27,58 +50,109 @@ class SileroVadEngine(private val context: Context? = null) : VadEngine {
         profile: ModelProfile
     ): List<SpeechRegion> {
         if (samples16k.isEmpty()) return emptyList()
-        if (isSileroOnnxAvailable()) {
-            val onnxRegions = runSherpaSileroReflection(samples16k, baseOffsetUs, profile)
-            if (onnxRegions != null) return onnxRegions
+        val coroutine = currentCoroutineContext()
+        val detected = withContext(Dispatchers.Default) {
+            synchronized(this@SileroVadEngine) {
+                if (failedThisJob) null else try {
+                    val file = store?.modelFile
+                    if (file == null || !file.isFile) {
+                        releaseSession()
+                        null
+                    } else {
+                        if (session == null || activeProfile != profile || activeModified != file.lastModified()) {
+                            releaseSession()
+                            require(store?.isVerified() == true) { "Silero model SHA-256 mismatch" }
+                            session = createVad(file, profile)
+                            activeProfile = profile
+                            activeModified = file.lastModified()
+                            Log.i("TransVibeVAD", "Verified Silero ONNX active")
+                        }
+                        runSherpaSileroReflection(checkNotNull(session), samples16k, baseOffsetUs, profile) {
+                            coroutine.ensureActive()
+                        }
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    failedThisJob = true
+                    releaseSession()
+                    Log.w("TransVibeVAD", "Silero unavailable; using RMS fallback", error)
+                    null
+                } catch (error: LinkageError) {
+                    failedThisJob = true
+                    releaseSession()
+                    Log.w("TransVibeVAD", "Sherpa JNI unavailable; using RMS fallback", error)
+                    null
+                }
+            }
         }
-        return detectEnergyRegions(samples16k, baseOffsetUs, profile)
+        return detected ?: detectEnergyRegions(samples16k, baseOffsetUs, profile)
+    }
+
+    private fun createVad(file: File, profile: ModelProfile): Any {
+        val sileroCfgCls = Class.forName("com.k2fsa.sherpa.onnx.SileroVadModelConfig")
+        val vadCfgCls = Class.forName("com.k2fsa.sherpa.onnx.VadModelConfig")
+        val vadCls = Class.forName("com.k2fsa.sherpa.onnx.Vad")
+        val silero = sileroCfgCls.getDeclaredConstructor().newInstance()
+        sileroCfgCls.getMethod("setModel", String::class.java).invoke(silero, file.absolutePath)
+        sileroCfgCls.getMethod("setThreshold", Float::class.javaPrimitiveType).invoke(silero, profile.vadThreshold)
+        sileroCfgCls.getMethod("setMinSilenceDuration", Float::class.javaPrimitiveType).invoke(silero, profile.vadSilenceMs / 1000f)
+        sileroCfgCls.getMethod("setMinSpeechDuration", Float::class.javaPrimitiveType).invoke(silero, profile.vadMinSpeechMs / 1000f)
+        sileroCfgCls.getMethod("setWindowSize", Int::class.javaPrimitiveType).invoke(silero, 512)
+        sileroCfgCls.getMethod("setMaxSpeechDuration", Float::class.javaPrimitiveType).invoke(silero, profile.maxChunkDurationMs / 1000f)
+        val cfg = vadCfgCls.getDeclaredConstructor().newInstance()
+        vadCfgCls.getMethod("setSileroVadModelConfig", sileroCfgCls).invoke(cfg, silero)
+        vadCfgCls.getMethod("setSampleRate", Int::class.javaPrimitiveType).invoke(cfg, 16000)
+        vadCfgCls.getMethod("setNumThreads", Int::class.javaPrimitiveType).invoke(cfg, 1)
+        vadCfgCls.getMethod("setProvider", String::class.java).invoke(cfg, "cpu")
+        return vadCls.getDeclaredConstructor(AssetManager::class.java, vadCfgCls).newInstance(null, cfg)
     }
 
     private fun runSherpaSileroReflection(
-        samples16k: FloatArray,
-        baseOffsetUs: Long,
-        profile: ModelProfile
-    ): List<SpeechRegion>? {
-        val ctx = context ?: return null
-        val modelFile = File(ctx.filesDir, "aux_models/vad/silero_vad.onnx")
-        if (!modelFile.exists()) return null
-        return try {
-            val sileroCfgCls = Class.forName("com.k2fsa.sherpa.onnx.SileroVadModelConfig")
-            val vadCfgCls = Class.forName("com.k2fsa.sherpa.onnx.VadModelConfig")
-            val vadCls = Class.forName("com.k2fsa.sherpa.onnx.Vad")
-
-            val sileroCfg = sileroCfgCls.getDeclaredConstructor().newInstance()
-            sileroCfgCls.getMethod("setModel", String::class.java).invoke(sileroCfg, modelFile.absolutePath)
-            sileroCfgCls.getMethod("setThreshold", Float::class.javaPrimitiveType).invoke(sileroCfg, profile.vadThreshold)
-            sileroCfgCls.getMethod("setMinSilenceDuration", Float::class.javaPrimitiveType).invoke(sileroCfg, profile.vadSilenceMs / 1000f)
-            sileroCfgCls.getMethod("setMinSpeechDuration", Float::class.javaPrimitiveType).invoke(sileroCfg, profile.vadMinSpeechMs / 1000f)
-
-            val vadCfg = vadCfgCls.getDeclaredConstructor().newInstance()
-            vadCfgCls.getMethod("setSileroVadModelConfig", sileroCfgCls).invoke(vadCfg, sileroCfg)
-            vadCfgCls.getMethod("setSampleRate", Int::class.javaPrimitiveType).invoke(vadCfg, 16000)
-
-            val vad = vadCls.getDeclaredConstructor(vadCfgCls).newInstance(vadCfg)
-            try {
-                vadCls.getMethod("acceptWaveform", FloatArray::class.java).invoke(vad, samples16k)
-                val regions = mutableListOf<SpeechRegion>()
-                val emptyMethod = vadCls.getMethod("empty")
-                val frontMethod = vadCls.getMethod("front")
-                val popMethod = vadCls.getMethod("pop")
-                while (!(emptyMethod.invoke(vad) as Boolean)) {
-                    val seg = frontMethod.invoke(vad)
-                    val startSample = (seg.javaClass.getMethod("getStart").invoke(seg) as Int).toLong()
-                    val samplesArr = seg.javaClass.getMethod("getSamples").invoke(seg) as FloatArray
-                    val startUs = baseOffsetUs + Timebase.samplesToMicros(startSample)
-                    val endUs = startUs + Timebase.samplesToMicros(samplesArr.size.toLong())
-                    regions.add(SpeechRegion(startUs, endUs, 0.90f))
-                    popMethod.invoke(vad)
-                }
-                regions
-            } finally {
-                vadCls.getMethod("release").invoke(vad)
+        vad: Any, samples: FloatArray, baseUs: Long, profile: ModelProfile, checkCancelled: () -> Unit
+    ): List<SpeechRegion> {
+        val cls = vad.javaClass
+        cls.getMethod("reset").invoke(vad)
+        val accept = cls.getMethod("acceptWaveform", FloatArray::class.java)
+        val empty = cls.getMethod("empty")
+        val front = cls.getMethod("front")
+        val pop = cls.getMethod("pop")
+        val spans = mutableListOf<Pair<Long, Long>>()
+        fun drain() {
+            while (!(empty.invoke(vad) as Boolean)) {
+                checkCancelled()
+                val segment = checkNotNull(front.invoke(vad))
+                val start = (segment.javaClass.getMethod("getStart").invoke(segment) as Int).toLong()
+                val data = segment.javaClass.getMethod("getSamples").invoke(segment) as FloatArray
+                spans.add(start to (start + data.size))
+                pop.invoke(vad)
             }
-        } catch (_: Throwable) {
-            null
+        }
+        // Sherpa Silero accepts exactly 512 samples at 16 kHz. Zero-pad only the
+        // final incomplete window; timestamps are clipped to the real input.
+        var offset = 0
+        while (offset < samples.size) {
+            checkCancelled()
+            val end = minOf(offset + 512, samples.size)
+            val frame = FloatArray(512)
+            samples.copyInto(frame, 0, offset, end)
+            accept.invoke(vad, frame)
+            drain()
+            offset = end
+        }
+        cls.getMethod("flush").invoke(vad)
+        drain()
+        return SileroSpeechRegions.plan(spans, samples.size, baseUs, profile.vadPaddingMs, profile.maxChunkDurationMs)
+    }
+
+    private fun releaseSession() {
+        val old = session
+        session = null
+        activeProfile = null
+        activeModified = -1
+        if (old != null) {
+            try { old.javaClass.getMethod("release").invoke(old) }
+            catch (e: Exception) { Log.w("TransVibeVAD", "VAD release failed", e) }
         }
     }
 
@@ -146,5 +220,9 @@ class SileroVadEngine(private val context: Context? = null) : VadEngine {
         return regions
     }
 
-    override fun close() {}
+    @Synchronized
+    override fun close() {
+        releaseSession()
+        failedThisJob = false
+    }
 }
