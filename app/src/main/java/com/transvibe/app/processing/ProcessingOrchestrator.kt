@@ -34,8 +34,11 @@ import com.transvibe.app.subtitles.HallucinationDetector
 import com.transvibe.app.subtitles.SubtitleCueValidator
 import com.transvibe.app.translation.TranslationPackManager
 import com.transvibe.app.translation.TranslationPipeline
+import com.transvibe.app.translation.MlKitTranslationEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -466,6 +469,7 @@ class ProcessingOrchestrator(
         }
         val existingMap = transcriptDao.getTranslationsForJob(jobId, targetLang).associateBy { it.segmentId }
         val pipeline = TranslationPipeline(translationEngine)
+        val translationStartedMs = android.os.SystemClock.elapsedRealtime()
         val translations = mutableListOf<TranslationEntity>()
         val leasedPacks = mutableSetOf<String>()
 
@@ -519,7 +523,16 @@ class ProcessingOrchestrator(
             if (translations.isNotEmpty()) transcriptDao.upsertTranslations(translations)
             return Result.success(translations.size)
         } finally {
-            leasedPacks.forEach { translationPackManager.releasePackLease(it) }
+            try {
+                withContext(NonCancellable) {
+                    (translationEngine as? MlKitTranslationEngine)?.releaseIdleTranslators()
+                }
+            } finally {
+                leasedPacks.forEach { translationPackManager.releasePackLease(it) }
+                Log.i("TransVibeTranslation", "engineCalls=" + pipeline.engineCalls +
+                    " cacheHits=" + pipeline.cacheHits +
+                    " elapsedMs=" + (android.os.SystemClock.elapsedRealtime() - translationStartedMs))
+            }
         }
     }
 
