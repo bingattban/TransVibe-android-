@@ -401,16 +401,20 @@ class ProcessingOrchestrator(
             return Result.success(jobId)
         } catch (ce: CancellationException) {
             outcome = PerformanceOutcome.CANCELLED
-            asrEngine.cancelActive()
-            val cur = jobDao.getJob(jobId)
-            jobDao.updateProgress(jobId, JobState.INTERRUPTED_RECOVERABLE.name, cur?.lastCheckpointUs ?: 0L, System.currentTimeMillis())
-            _progress.value = ProcessingProgress(
-                jobId, JobState.INTERRUPTED_RECOVERABLE, "Interrupted",
-                (cur?.lastCheckpointUs ?: 0L) / 1000L, (cur?.durationUs ?: 0L) / 1000L,
-                System.currentTimeMillis() - startedMs, asrEngine.engineId, model.modelId,
-                warningMessage = "Processing cancelled. Recognized text is kept for recovery."
-            )
-            throw ce
+            preserveCancellation(ce, { Log.e("TransVibeRecovery", "Cancellation state persistence failed") }) {
+                try {
+                    asrEngine.cancelActive()
+                } finally {
+                    val cur = jobDao.getJob(jobId)
+                    jobDao.updateProgress(jobId, JobState.INTERRUPTED_RECOVERABLE.name, cur?.lastCheckpointUs ?: 0L, System.currentTimeMillis())
+                    _progress.value = ProcessingProgress(
+                        jobId, JobState.INTERRUPTED_RECOVERABLE, "Interrupted",
+                        (cur?.lastCheckpointUs ?: 0L) / 1000L, (cur?.durationUs ?: 0L) / 1000L,
+                        System.currentTimeMillis() - startedMs, asrEngine.engineId, model.modelId,
+                        warningMessage = "Processing cancelled. Recognized text is kept for recovery."
+                    )
+                }
+            }
         } catch (t: Throwable) {
             val cur = jobDao.getJob(jobId)
             jobDao.updateProgress(jobId, JobState.FAILED.name, cur?.lastCheckpointUs ?: 0L, System.currentTimeMillis())
@@ -507,7 +511,9 @@ class ProcessingOrchestrator(
         val existingMap = transcriptDao.getTranslationsForJob(jobId, targetLang).associateBy { it.segmentId }
         val pipeline = TranslationPipeline(translationEngine)
         val translationStartedMs = android.os.SystemClock.elapsedRealtime()
-        val translations = mutableListOf<TranslationEntity>()
+        val checkpoint = RecoverableCheckpoint<TranslationEntity>(16) { rows ->
+            transcriptDao.upsertTranslations(rows)
+        }
         val leasedPacks = mutableSetOf<String>()
 
         try {
@@ -536,7 +542,7 @@ class ProcessingOrchestrator(
                 )
 
 
-                translations.add(
+                checkpoint.append(
                     TranslationEntity(
                         segmentId = ent.segmentId,
                         jobId = jobId,
@@ -551,14 +557,18 @@ class ProcessingOrchestrator(
                 )
 
                 if (!outcome.isFullyComplete) {
-                    if (translations.isNotEmpty()) transcriptDao.upsertTranslations(translations)
+                    checkpoint.flush()
                     return Result.failure(IllegalStateException(outcome.errorMessage ?: "Translation failed"))
                 }
                 translatedCount++
                 onSegmentDone?.invoke(translatedCount, translatableCount)
             }
-            if (translations.isNotEmpty()) transcriptDao.upsertTranslations(translations)
-            return Result.success(translations.size)
+            checkpoint.flush()
+            return Result.success(translatedCount)
+        } catch (ce: CancellationException) {
+            preserveCancellation(ce, { Log.e("TransVibeRecovery", "Translation checkpoint persistence failed") }) {
+                checkpoint.flush()
+            }
         } finally {
             try {
                 withContext(NonCancellable) {
