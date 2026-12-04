@@ -78,6 +78,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.transvibe.app.domain.SubtitleCue
+import com.transvibe.app.processing.ProgressiveSeekPolicy
 import com.transvibe.app.presentation.TransVibeViewModel
 import com.transvibe.app.presentation.components.GlassCard
 import com.transvibe.app.presentation.components.ScreenHeroHeader
@@ -104,6 +105,9 @@ fun PlayerPreviewScreen(
     var liveCues by remember(jobId) { mutableStateOf(emptyList<SubtitleCue>()) }
     var loadedCoverage by remember(jobId) { mutableStateOf<com.transvibe.app.processing.ProgressivePlayback?>(null) }
     var waitingForSubtitles by remember(jobId) { mutableStateOf(false) }
+    var wantsPlayback by remember(jobId) { mutableStateOf(true) }
+    var pendingSeekMs by remember(jobId) { mutableStateOf<Long?>(null) }
+    var sliderPositionMs by remember(jobId) { mutableStateOf<Float?>(null) }
     val jobMeta = if (liveMode) liveJobMeta else savedJobMeta
     val mediaUriString = previewMediaUriForJob(jobId, jobMeta?.jobId, jobMeta?.mediaUriString)
     val currentCues = if (mediaUriString == null) emptyList() else if (liveMode) liveCues else cues
@@ -136,6 +140,19 @@ fun PlayerPreviewScreen(
     }
 
     val player = remember(context) { ExoPlayer.Builder(context).build() }
+    val durationMs = (jobMeta?.durationUs ?: 0L) / 1000L
+    fun requestLiveSeek(positionMs: Long) {
+        val requested = ProgressiveSeekPolicy.clamp(positionMs, durationMs)
+        if (matchingLive != null && ProgressiveSeekPolicy.canSeek(loadedCoverage, requested)) {
+            pendingSeekMs = null
+            player.seekTo(requested)
+            waitingForSubtitles = false
+        } else {
+            player.pause()
+            pendingSeekMs = requested
+            waitingForSubtitles = true
+        }
+    }
     LaunchedEffect(player, mediaUriString) {
         player.stop()
         player.clearMediaItems()
@@ -143,7 +160,8 @@ fun PlayerPreviewScreen(
         if (mediaUriString != null) {
             player.setMediaItem(MediaItem.fromUri(Uri.parse(mediaUriString)))
             player.prepare()
-            if (liveMode) player.playWhenReady = true
+            // Live playback starts only through the coverage-aware controller.
+            if (liveMode) player.playWhenReady = false
         }
     }
 
@@ -154,16 +172,33 @@ fun PlayerPreviewScreen(
         }
     }
 
-    LaunchedEffect(player, liveMode, matchingLive, loadedCoverage) {
+    LaunchedEffect(player, liveMode, matchingLive, loadedCoverage, wantsPlayback, pendingSeekMs, mediaUriString, durationMs) {
         if (!liveMode) return@LaunchedEffect
         while (true) {
-            val playable = matchingLive != null && loadedCoverage?.canPlay(player.currentPosition) == true
-            if (player.playWhenReady && !playable) {
+            val requested = pendingSeekMs
+            if (requested != null) {
                 player.pause()
-                waitingForSubtitles = true
-            } else if (waitingForSubtitles && playable && (matchingLive?.running == true || matchingLive?.complete == true)) {
-                waitingForSubtitles = false
-                player.play()
+                if (matchingLive != null && ProgressiveSeekPolicy.canSeek(loadedCoverage, requested)) {
+                    player.seekTo(requested)
+                    pendingSeekMs = null
+                    // Re-evaluate the new position on the next controller pass.
+                    break
+                }
+            } else if (mediaUriString != null && player.mediaItemCount > 0) {
+                val playable = matchingLive != null && loadedCoverage?.canPlay(player.currentPosition) == true
+                if (!wantsPlayback) {
+                    player.pause()
+                    waitingForSubtitles = false
+                } else if (!playable) {
+                    player.pause()
+                    waitingForSubtitles = true
+                } else if (!waitingForSubtitles ||
+                    ProgressiveSeekPolicy.canResume(loadedCoverage, player.currentPosition, durationMs)) {
+                    waitingForSubtitles = false
+                    if (player.playbackState != androidx.media3.common.Player.STATE_ENDED) player.play()
+                } else {
+                    player.pause()
+                }
             }
             delay(100L)
         }
@@ -172,6 +207,8 @@ fun PlayerPreviewScreen(
     DisposableEffect(player, lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
+                wantsPlayback = false
+                pendingSeekMs = null
                 waitingForSubtitles = false
                 player.pause()
             }
@@ -238,6 +275,7 @@ fun PlayerPreviewScreen(
                     factory = { ctx ->
                         PlayerView(ctx).apply {
                             this.player = player
+                            useController = !liveMode
                             keepScreenOn = true
                         }
                     },
@@ -286,8 +324,72 @@ fun PlayerPreviewScreen(
                     SrtVttExporter.formatTimestamp(loadedCoverage?.readyThroughUs ?: 0L, '.'),
                 style = MaterialTheme.typography.bodySmall
             )
-            if (waitingForSubtitles) {
-                TextButton(onClick = { waitingForSubtitles = false; player.pause() }) {
+            Text(
+                text = (if (isArabic) "الترجمة المتقدمة على المشاهدة: " else "Subtitle lead: ") +
+                    ProgressiveSeekPolicy.aheadMs(loadedCoverage, currentPosMs) / 1000L + (if (isArabic) " ث" else "s"),
+                style = MaterialTheme.typography.bodySmall
+            )
+            if (durationMs > 0L) {
+                Slider(
+                    value = (sliderPositionMs ?: (pendingSeekMs ?: currentPosMs).toFloat())
+                        .coerceIn(0f, durationMs.toFloat()),
+                    onValueChange = { sliderPositionMs = it },
+                    onValueChangeFinished = {
+                        sliderPositionMs?.let { requestLiveSeek(it.toLong()) }
+                        sliderPositionMs = null
+                    },
+                    valueRange = 0f..durationMs.toFloat(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                TextButton(onClick = { requestLiveSeek((pendingSeekMs ?: currentPosMs) - 10_000L) }) {
+                    Text(if (isArabic) "رجوع 10ث" else "Back 10s")
+                }
+                TextButton(onClick = {
+                    if (wantsPlayback) {
+                        wantsPlayback = false
+                        player.pause()
+                    } else {
+                        wantsPlayback = true
+                        waitingForSubtitles = false
+                        if (player.playbackState == androidx.media3.common.Player.STATE_ENDED) requestLiveSeek(0L)
+                    }
+                }) {
+                    Text(if (wantsPlayback) {
+                        if (isArabic) "إيقاف مؤقت" else "Pause"
+                    } else {
+                        if (isArabic) "تشغيل" else "Play"
+                    })
+                }
+                TextButton(onClick = { requestLiveSeek((pendingSeekMs ?: currentPosMs) + 10_000L) }) {
+                    Text(if (isArabic) "تقديم 10ث" else "Forward 10s")
+                }
+            }
+            pendingSeekMs?.let { requested ->
+                Text(
+                    text = (if (isArabic) "انتظار الترجمة عند: " else "Waiting for subtitles at: ") +
+                        SrtVttExporter.formatTimestamp(requested * 1000L, '.'),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                TextButton(onClick = {
+                    pendingSeekMs = null
+                    wantsPlayback = false
+                    waitingForSubtitles = false
+                    player.pause()
+                }) {
+                    Text(if (isArabic) "إلغاء الانتقال" else "Cancel seek")
+                }
+            }
+            if (waitingForSubtitles && pendingSeekMs == null && wantsPlayback) {
+                TextButton(onClick = {
+                    wantsPlayback = false
+                    waitingForSubtitles = false
+                    player.pause()
+                }) {
                     Text(if (isArabic) "إلغاء الاستئناف التلقائي" else "Cancel automatic resume")
                 }
             }
@@ -310,7 +412,10 @@ fun PlayerPreviewScreen(
                     active = activeCue,
                     displayMode = displayMode,
                     isArabic = isArabic,
-                    onSeek = { player.seekTo(it.startUs / 1000L) },
+                    onSeek = {
+                        if (liveMode) requestLiveSeek(it.startUs / 1000L)
+                        else player.seekTo(it.startUs / 1000L)
+                    },
                     onEdit = { if (!liveMode) editingCue = it }
                 )
             } else {
