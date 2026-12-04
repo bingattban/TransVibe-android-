@@ -105,4 +105,17 @@ def provision():
 
 
 if __name__ == "__main__":
-    print("Verified official Sherpa ARM64 runtime:", provision())
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--verify-only", action="store_true",
+                        help="Require the checked-in AAR; never download it")
+    args = parser.parse_args()
+    if args.verify_only:
+        dest = ROOT / "app" / "libs" / NAME
+        require(dest.is_file(), "Checked-in Sherpa AAR is missing")
+        require(list(dest.parent.glob("sherpa-onnx-*.aar")) == [dest],
+                "Conflicting Sherpa AAR")
+        print("Verified checked-in Sherpa ARM64 runtime:", verify(dest))
+    else:
+        print("Verified official Sherpa ARM64 runtime:", provision())
