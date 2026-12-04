@@ -27,5 +27,13 @@ data class ProgressivePlayback(
 
     companion object {
         const val FIRST_WINDOW_SAMPLES = 16_000 * 8
+
+        // Keep startup windows short through an introductory silence or
+        // delayed recognition. Never expand beyond the existing PCM budget.
+        fun windowSamples(freshJob: Boolean, firstCueReady: Boolean, maxSamples: Int): Int {
+            require(maxSamples > 0)
+            return if (freshJob && !firstCueReady) minOf(FIRST_WINDOW_SAMPLES, maxSamples)
+            else maxSamples
+        }
     }
 }

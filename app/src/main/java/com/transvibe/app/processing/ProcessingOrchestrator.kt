@@ -225,7 +225,7 @@ class ProcessingOrchestrator(
             val progressiveSession = TranslationBatchSession()
             val totalAudioMs = inspection.durationUs / 1000L
             val pcmBudget = PcmQueueBudget(resourcePlan.queueCapacity)
-            val channel = Channel<AudioSegment>(
+            val channel = Channel<ProgressiveWindowItem>(
                 capacity = resourcePlan.queueCapacity,
                 onUndeliveredElement = { it.close() }
             )
@@ -241,7 +241,7 @@ class ProcessingOrchestrator(
                 coroutineScope {
                 val producer = launch(Dispatchers.IO) {
                     val maxWindowSamples = ProcessingResourcePolicy.MAX_WINDOW_SAMPLES
-                    var windowLimit = if (existing == null) ProgressivePlayback.FIRST_WINDOW_SAMPLES else maxWindowSamples
+                    var windowLimit = ProgressivePlayback.windowSamples(existing == null, false, maxWindowSamples)
                     val windowBuf = FloatArray(maxWindowSamples)
                     var windowCount = 0
                     var windowStartUs = resumeFromUs
@@ -277,7 +277,9 @@ class ProcessingOrchestrator(
                                     nextIndex = { chunkIdx++ }
                                 )
                                 windowCount = 0
-                                windowLimit = maxWindowSamples
+                                windowLimit = ProgressivePlayback.windowSamples(
+                                    existing == null, _progressivePlayback.value?.hasCues == true, maxWindowSamples
+                                )
                             }
                         }
                     }
@@ -299,7 +301,23 @@ class ProcessingOrchestrator(
                 }
 
                 val consumer = launch(Dispatchers.Default) {
-                    for (seg in channel) {
+                    var windowHasCues = false
+                    for (item in channel) {
+                        if (item is ProgressiveWindowItem.WindowEnd) {
+                            if (progressiveAvailable) {
+                                val previous = _progressivePlayback.value
+                                val next = previous?.advance(
+                                    item.endUs.coerceAtMost(inspection.durationUs), windowHasCues
+                                )
+                                if (previous?.hasCues == false && next?.canPlay(0L) == true) {
+                                    telemetry.recordFirstPlayable()
+                                }
+                                _progressivePlayback.value = next
+                            }
+                            windowHasCues = false
+                            continue
+                        }
+                        val seg = (item as ProgressiveWindowItem.Speech).segment
                         try {
                             _progress.value = ProcessingProgress(
                                 jobId = jobId,
@@ -364,9 +382,10 @@ class ProcessingOrchestrator(
                                     }
                                 } else Result.success(entities.size)
                                 if (translated.isSuccess) {
-                                    _progressivePlayback.value = _progressivePlayback.value?.advance(
-                                        seg.endUs.coerceAtMost(inspection.durationUs), entities.isNotEmpty()
-                                    )
+                                    windowHasCues = windowHasCues || entities.any { ent ->
+                                        ent.startUs >= 0L && ent.endUs > ent.startUs &&
+                                            ent.startUs < inspection.durationUs
+                                    }
                                 } else {
                                     // Do not expose a prefix containing a failed translation.
                                     // The final pass will retry using the normal validated cache.
@@ -456,6 +475,7 @@ class ProcessingOrchestrator(
                 asrEngine.engineId, model.modelId
             )
             outcome = PerformanceOutcome.COMPLETED
+            if (_progressivePlayback.value?.hasCues == true) telemetry.recordFirstPlayable()
             _progressivePlayback.value = _progressivePlayback.value?.finish(inspection.durationUs)
             return Result.success(jobId)
         } catch (ce: CancellationException) {
@@ -507,7 +527,7 @@ class ProcessingOrchestrator(
         pcm: FloatArray,
         baseStartUs: Long,
         profile: com.transvibe.app.domain.ModelProfile,
-        channel: Channel<AudioSegment>,
+        channel: Channel<ProgressiveWindowItem>,
         pcmBudget: PcmQueueBudget,
         candidateSegments: AtomicInteger,
         vadFallbackWindows: AtomicInteger,
@@ -526,7 +546,6 @@ class ProcessingOrchestrator(
             vadFallbackWindows.incrementAndGet()
             Log.w("TransVibeASR", "VAD bounded audio rescue: " + decision.reason.name)
         }
-        if (decision.regions.isEmpty()) return
         for (region in decision.regions) {
             val startSample = Timebase.microsToSamples(region.startUs - baseStartUs).toInt().coerceIn(0, pcm.size)
             val endSample = Timebase.microsToSamples(region.endUs - baseStartUs).toInt().coerceIn(startSample, pcm.size)
@@ -543,7 +562,7 @@ class ProcessingOrchestrator(
                     vadConfidence = region.confidence,
                     onRelease = { lease.close() }
                 )
-                channel.send(seg)
+                channel.send(ProgressiveWindowItem.Speech(seg))
                 candidateSegments.incrementAndGet()
                 admissionStats.recordDispatched(slice.size)
             } catch (t: Throwable) {
@@ -552,6 +571,9 @@ class ProcessingOrchestrator(
                 throw t
             }
         }
+        // Include silent windows and trailing silence in the proven prefix.
+        // Never advance merely because a later overlapping segment ended.
+        channel.send(ProgressiveWindowItem.WindowEnd(baseStartUs + Timebase.samplesToMicros(pcm.size.toLong())))
     }
 
     /**
