@@ -36,7 +36,7 @@ class TranslationStallRegression(unittest.TestCase):
 
     def test_no_false_completed_before_translation(self):
         s = read("app/src/main/java/com/transvibe/app/processing/ProcessingOrchestrator.kt")
-        self.assertLess(s.index("retranslateCachedTranscript(jobId, sourceLang, targetLang, reuseSaved = true)"),
+        self.assertLess(s.index("translateCachedTranscriptLocked(jobId, sourceLang, targetLang, reuseSaved = true)"),
                         s.index("jobDao.updateProgress(jobId, JobState.COMPLETED.name"))
 
     def test_release_and_preview_ksp_tasks_are_not_interleaved(self):

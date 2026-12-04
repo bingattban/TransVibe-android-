@@ -19,6 +19,8 @@ import com.transvibe.app.TransVibeApplication
 import com.transvibe.app.models.ModelCatalog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -32,7 +34,9 @@ import kotlinx.coroutines.launch
 class TransVibeProcessingService : Service() {
 
     private var wakeLock: PowerManager.WakeLock? = null
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // Service lifecycle, worker ownership and wake lock are main-thread confined.
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val ownership = ProcessingServiceOwnership()
     private var activeJob: Job? = null
 
     override fun onCreate() {
@@ -41,19 +45,30 @@ class TransVibeProcessingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        ownership.noteCommand(startId)
         if (intent?.action == ACTION_CANCEL) {
-            activeJob?.cancel()
-            stopSelf()
+            if (ownership.hasOwner()) activeJob?.cancel() else stopSelf(startId)
+            // Let the current worker finish checkpoint cleanup before stopping.
             return START_NOT_STICKY
         }
 
-        val jobId = intent?.getStringExtra(EXTRA_JOB_ID) ?: return START_NOT_STICKY
-        val mediaUriStr = intent.getStringExtra(EXTRA_MEDIA_URI) ?: return START_NOT_STICKY
+        val jobId = intent?.getStringExtra(EXTRA_JOB_ID)
+        val mediaUriStr = intent?.getStringExtra(EXTRA_MEDIA_URI)
+        if (jobId.isNullOrBlank() || mediaUriStr.isNullOrBlank() || intent == null) {
+            if (!ownership.hasOwner()) stopSelf(startId)
+            return START_NOT_STICKY
+        }
         val mediaTitle = intent.getStringExtra(EXTRA_MEDIA_TITLE) ?: "video.mp4"
         val trackIndex = intent.getIntExtra(EXTRA_TRACK_INDEX, 0)
         val modelId = intent.getStringExtra(EXTRA_MODEL_ID) ?: ModelCatalog.WHISPER_TINY_ID
         val sourceLang = intent.getStringExtra(EXTRA_SOURCE_LANG) ?: "auto"
         val targetLang = intent.getStringExtra(EXTRA_TARGET_LANG) ?: "ar"
+
+        val app = application as TransVibeApplication
+        val model = ModelCatalog.findById(modelId) ?: run {
+            if (!ownership.hasOwner()) stopSelf(startId)
+            return START_NOT_STICKY
+        }
 
         val notification = buildNotification(jobId)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -66,20 +81,20 @@ class TransVibeProcessingService : Service() {
             startForeground(NOTIFICATION_ID, notification)
         }
 
+        val previous = activeJob
+        val token = ownership.start(startId)
+        // Renew the one service wake lock, never overwrite a held reference.
+        releaseWakeLock()
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TransVibe:ProcessingWakeLock")
             .apply { acquire(30 * 60 * 1000L) }
 
-        val app = application as TransVibeApplication
-        val model = ModelCatalog.findById(modelId) ?: run {
-            stopSelf(startId)
-            return START_NOT_STICKY
-        }
-
-        activeJob?.cancel()
-        activeJob = serviceScope.launch {
+        previous?.cancel()
+        activeJob = serviceScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                app.container.orchestrator.runJob(
+                previous?.join()
+                withContext(Dispatchers.Default) {
+                    app.container.orchestrator.runJob(
                     mediaUri = Uri.parse(mediaUriStr),
                     mediaTitle = mediaTitle,
                     trackIndex = trackIndex,
@@ -88,14 +103,17 @@ class TransVibeProcessingService : Service() {
                     targetLang = targetLang,
                     existingJobId = jobId
                 ).onFailure { err ->
-                    // Only the diagnostic code/message; never emit media URI or transcript.
-                    Log.e("TransVibeProcessing", "Job ${jobId.take(8)} failed: ${err.message?.take(180)}")
+                        // Error messages may contain user paths or text. Log the class only.
+                        Log.e("TransVibeProcessing", "Job ${jobId.take(8)} failed: ${err.javaClass.simpleName}")
+                    }
                 }
             } catch (_: CancellationException) {
             } finally {
-                releaseWakeLock()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf(startId)
+                ownership.finish(token)?.let { latestId ->
+                    releaseWakeLock()
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf(latestId)
+                }
             }
         }
 
@@ -103,6 +121,8 @@ class TransVibeProcessingService : Service() {
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
+        // Android foreground-service timeout must stop promptly.
+        ownership.invalidate()
         activeJob?.cancel()
         releaseWakeLock()
         stopForeground(STOP_FOREGROUND_DETACH)
@@ -110,6 +130,7 @@ class TransVibeProcessingService : Service() {
     }
 
     override fun onDestroy() {
+        ownership.invalidate()
         activeJob?.cancel()
         serviceScope.cancel()
         releaseWakeLock()
