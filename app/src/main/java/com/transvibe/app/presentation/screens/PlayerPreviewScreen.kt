@@ -135,6 +135,12 @@ fun PlayerPreviewScreen(
     val scheme = MaterialTheme.colorScheme
 
     LaunchedEffect(jobId) { if (!liveMode) viewModel.loadJobCues(jobId) }
+    // Update demand at coarse position buckets rather than every player tick.
+    val demandPosition = if (liveMode && matchingLive?.running == true && (wantsPlayback || pendingSeekMs != null))
+        com.transvibe.app.processing.PlaybackDemandPolicy.bucket(pendingSeekMs ?: currentPosMs) else null
+    LaunchedEffect(jobId, liveMode, demandPosition) {
+        if (liveMode) viewModel.updatePlaybackDemand(jobId, demandPosition)
+    }
     val pagePosition = pendingSeekMs?.takeIf { matchingLive?.canPlay(it) == true } ?: currentPosMs
     val requestedRange = if (liveMode && matchingLive?.hasCues == true)
         LiveSubtitleRange.forPosition(pagePosition, matchingLive.readyThroughUs) else null
@@ -261,12 +267,14 @@ fun PlayerPreviewScreen(
                 wantsPlayback = false
                 pendingSeekMs = null
                 waitingForSubtitles = false
+                if (liveMode) viewModel.updatePlaybackDemand(jobId, null)
                 player.pause()
             }
         }
         lifecycleOwner?.lifecycle?.addObserver(observer)
         onDispose {
             lifecycleOwner?.lifecycle?.removeObserver(observer)
+            if (liveMode) viewModel.updatePlaybackDemand(jobId, null)
             player.stop()
             player.release()
         }

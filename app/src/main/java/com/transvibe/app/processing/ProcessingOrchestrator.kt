@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Shared memory-bounded streaming pipeline.
@@ -80,6 +81,15 @@ class ProcessingOrchestrator(
     val progress: StateFlow<ProcessingProgress?> = _progress.asStateFlow()
     private val _progressivePlayback = MutableStateFlow<ProgressivePlayback?>(null)
     val progressivePlayback: StateFlow<ProgressivePlayback?> = _progressivePlayback.asStateFlow()
+    private val playbackDemand = AtomicReference<PlaybackDemand?>(null)
+
+    fun updatePlaybackDemand(jobId: String, positionMs: Long?) {
+        if (positionMs == null) {
+            playbackDemand.updateAndGet { if (it?.jobId == jobId) null else it }
+        } else if (_progressivePlayback.value?.let { it.jobId == jobId && it.running } == true) {
+            playbackDemand.set(PlaybackDemand(jobId, PlaybackDemandPolicy.bucket(positionMs)))
+        }
+    }
 
     suspend fun runJob(
         mediaUri: Uri,
@@ -105,6 +115,7 @@ class ProcessingOrchestrator(
         val jobId = existingJobId ?: UUID.randomUUID().toString()
         val startedMs = System.currentTimeMillis()
         _progressivePlayback.value = null
+        playbackDemand.set(null)
 
         RoutingPolicy.resolveLanguageCompatibility(model, sourceLang, targetLang).getOrElse {
             return Result.failure(it)
@@ -291,8 +302,13 @@ class ProcessingOrchestrator(
                                     }
                                 )
                                 windowCount = 0
-                                windowLimit = ProgressivePlayback.windowSamples(
+                                val baseLimit = ProgressivePlayback.windowSamples(
                                     existing == null, _progressivePlayback.value?.hasCues == true, maxWindowSamples
+                                )
+                                // A viewer near the publication frontier benefits from
+                                // smaller next windows, without reordering ASR or widening PCM.
+                                windowLimit = PlaybackDemandPolicy.windowSamples(
+                                    baseLimit, _progressivePlayback.value, playbackDemand.get()
                                 )
                             }
                         }
@@ -534,6 +550,7 @@ class ProcessingOrchestrator(
             return Result.failure(t)
         } finally {
             _progressivePlayback.value = _progressivePlayback.value?.stop()
+            playbackDemand.set(null)
             try {
                 try {
                     asrEngine.close()

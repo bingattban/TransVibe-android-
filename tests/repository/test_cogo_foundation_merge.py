@@ -232,6 +232,9 @@ class CoGoFoundationContract(unittest.TestCase):
                 original = original.replace(export_new, export_old, 1)
                 # Progressive preview adds a job-scoped reader, without replacing existing results.
                 live_preview = "    // Job-scoped read-only preview: never overwrite another screen's active result.\n    val progressivePlayback = container.orchestrator.progressivePlayback\n\n    suspend fun readProgressivePreview(\n        jobId: String,\n        range: com.transvibe.app.processing.LiveSubtitleRange\n    ): Pair<JobEntity?, List<SubtitleCue>> {\n        val job = container.database.jobDao().getJob(jobId)\n        val cues = if (job == null) emptyList() else\n            container.orchestrator.loadLiveCues(job, range)\n        return job to cues\n    }\n\n"
+                demand_bridge = "    fun updatePlaybackDemand(jobId: String, positionMs: Long?) {\n        container.orchestrator.updatePlaybackDemand(jobId, positionMs)\n    }\n\n"
+                self.assertEqual(original.count(demand_bridge), 1)
+                original = original.replace(demand_bridge, '', 1)
                 self.assertEqual(original.count(live_preview), 1)
                 original = original.replace(live_preview, '', 1)
                 vad_controls = re.compile(r'    // BEGIN auxiliary Silero VAD controls\n.*?    // END auxiliary Silero VAD controls\n\n', re.S)
