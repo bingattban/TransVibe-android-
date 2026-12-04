@@ -7,8 +7,9 @@ ROOT = Path(__file__).resolve().parents[2] / "app/src/main/java/com/transvibe/ap
 class ProgressivePlaybackContract(unittest.TestCase):
     def test_first_window_and_batched_translation_before_stream_finishes(self):
         src = (ROOT / "processing/ProcessingOrchestrator.kt").read_text()
-        self.assertIn("ProgressivePlayback.FIRST_WINDOW_SAMPLES", src)
-        self.assertIn("windowLimit = maxWindowSamples", src)
+        self.assertIn("ProgressivePlayback.windowSamples(existing == null, false, maxWindowSamples)", src)
+        self.assertIn("existing == null, _progressivePlayback.value?.hasCues == true, maxWindowSamples", src)
+        self.assertIn("ProgressiveWindowItem.WindowEnd", src)
         self.assertIn("batch = entities, session = progressiveSession", src)
         self.assertLess(src.index("transcriptDao.upsertSegments(entities)"), src.index("batch = entities"))
         self.assertLess(src.index("batch = entities"), src.index("producer.join()"))

@@ -24,8 +24,15 @@ internal class ProcessingPerformance(
     private var pcmPeak = 0
     private var pcmRemaining = 0
     private var attempts = 0
+    private var firstPlayableMs: Long? = null
 
     fun now(): Long = clockMs()
+
+    /** Time from orchestrator attempt start to persisted playable prefix, not user tap. */
+    @Synchronized
+    fun recordFirstPlayable() {
+        if (firstPlayableMs == null) firstPlayableMs = (clockMs() - started).coerceAtLeast(0L)
+    }
 
     @Synchronized
     fun record(stage: PerformanceStage, sinceMs: Long) {
@@ -77,6 +84,7 @@ internal class ProcessingPerformance(
             " streamWallMs=${duration(PerformanceStage.STREAM)} asrCallWallMs=${duration(PerformanceStage.ASR)}" +
             " asrAttempts=$attempts translationWallMs=${duration(PerformanceStage.TRANSLATE)}" +
             " sampledPssMaxKb=${sampledPss ?: "NA"} sampledThermalMax=${sampledThermal ?: "NA"} samples=$samples" +
-            " pcmPeakBytes=$pcmPeak pcmRemainingBytes=$pcmRemaining fullJobRtf=$rtf"
+            " pcmPeakBytes=$pcmPeak pcmRemainingBytes=$pcmRemaining fullJobRtf=$rtf" +
+            " firstPlayableMs=" + (firstPlayableMs?.toString() ?: "NA")
     }
 }
