@@ -88,6 +88,8 @@ import com.transvibe.app.presentation.components.ScrollablePillTabs
 import com.transvibe.app.presentation.components.SegmentedPillSelector
 import com.transvibe.app.subtitles.SrtVttExporter
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 @Composable
 fun PlayerPreviewScreen(
@@ -108,6 +110,7 @@ fun PlayerPreviewScreen(
     var loadedCoverage by remember(jobId) { mutableStateOf<com.transvibe.app.processing.ProgressivePlayback?>(null) }
     var loadedRange by remember(jobId) { mutableStateOf<LiveSubtitleRange?>(null) }
     var liveReadError by remember(jobId) { mutableStateOf(false) }
+    var unreachableSeek by remember(jobId) { mutableStateOf(false) }
     var retryPage by remember(jobId) { mutableIntStateOf(0) }
     var waitingForSubtitles by remember(jobId) { mutableStateOf(false) }
     var wantsPlayback by remember(jobId) { mutableStateOf(true) }
@@ -140,6 +143,8 @@ fun PlayerPreviewScreen(
         if (liveMode && matchingLive != null && requestedRange != null) {
             try {
                 val snapshot = viewModel.readProgressivePreview(jobId, requestedRange)
+                currentCoroutineContext().ensureActive()
+                check(snapshot.first?.jobId == jobId) { "LIVE_JOB_UNAVAILABLE" }
                 if (snapshot.first?.jobId == jobId) {
                     liveJobMeta = snapshot.first
                     liveCues = snapshot.second
@@ -163,10 +168,18 @@ fun PlayerPreviewScreen(
     val durationMs = (jobMeta?.durationUs ?: 0L) / 1000L
     fun requestLiveSeek(positionMs: Long) {
         val requested = ProgressiveSeekPolicy.clamp(positionMs, durationMs)
-        if (matchingLive != null && loadedRange?.contains(requested) == true && ProgressiveSeekPolicy.canSeek(loadedCoverage, requested)) {
+        unreachableSeek = false
+        if (ProgressiveSeekPolicy.canUsePage(matchingLive, loadedCoverage, loadedRange, requested)) {
             pendingSeekMs = null
             player.seekTo(requested)
+            currentPosMs = requested
             waitingForSubtitles = false
+        } else if (ProgressiveSeekPolicy.cannotReach(matchingLive, requested)) {
+            pendingSeekMs = null
+            unreachableSeek = true
+            wantsPlayback = false
+            waitingForSubtitles = false
+            player.pause()
         } else {
             player.pause()
             pendingSeekMs = requested
@@ -198,21 +211,38 @@ fun PlayerPreviewScreen(
             val requested = pendingSeekMs
             if (requested != null) {
                 player.pause()
-                if (matchingLive != null && loadedRange?.contains(requested) == true && ProgressiveSeekPolicy.canSeek(loadedCoverage, requested)) {
+                if (ProgressiveSeekPolicy.canUsePage(matchingLive, loadedCoverage, loadedRange, requested)) {
                     player.seekTo(requested)
+                    currentPosMs = requested
                     pendingSeekMs = null
                     // Re-evaluate the new position on the next controller pass.
                     break
+                } else if (ProgressiveSeekPolicy.cannotReach(matchingLive, requested)) {
+                    pendingSeekMs = null
+                    unreachableSeek = true
+                    wantsPlayback = false
+                    waitingForSubtitles = false
+                    break
                 }
             } else if (mediaUriString != null && player.mediaItemCount > 0) {
-                val playable = matchingLive != null && loadedRange?.contains(player.currentPosition) == true &&
-                    loadedCoverage?.canPlay(player.currentPosition) == true
-                if (!wantsPlayback) {
+                val playable = ProgressiveSeekPolicy.canUsePage(
+                    matchingLive, loadedCoverage, loadedRange, player.currentPosition
+                )
+                if (player.playbackState == androidx.media3.common.Player.STATE_ENDED) {
+                    wantsPlayback = false
+                    waitingForSubtitles = false
+                    player.pause()
+                } else if (!wantsPlayback) {
                     player.pause()
                     waitingForSubtitles = false
                 } else if (!playable) {
                     player.pause()
-                    waitingForSubtitles = true
+                    if (ProgressiveSeekPolicy.cannotReach(matchingLive, player.currentPosition)) {
+                        wantsPlayback = false
+                        waitingForSubtitles = false
+                    } else {
+                        waitingForSubtitles = true
+                    }
                 } else if (!waitingForSubtitles ||
                     ProgressiveSeekPolicy.canResume(loadedCoverage, player.currentPosition, durationMs)) {
                     waitingForSubtitles = false
@@ -242,8 +272,10 @@ fun PlayerPreviewScreen(
         }
     }
 
-    val activeCue = if (liveMode) findLiveCue(currentCues, currentPosMs * 1000L)
-    else currentCues.firstOrNull {
+    val activeCue = if (liveMode) {
+        if (ProgressiveSeekPolicy.canUsePage(matchingLive, loadedCoverage, loadedRange, currentPosMs))
+            findLiveCue(currentCues, currentPosMs * 1000L) else null
+    } else currentCues.firstOrNull {
         val posUs = currentPosMs * 1000L
         posUs in it.startUs..it.endUs
     }
@@ -351,6 +383,10 @@ fun PlayerPreviewScreen(
                     ProgressiveSeekPolicy.aheadMs(matchingLive, currentPosMs) / 1000L + (if (isArabic) " ث" else "s"),
                 style = MaterialTheme.typography.bodySmall
             )
+            if (unreachableSeek) {
+                Text(if (isArabic) "الموضع المطلوب خارج الترجمة المحفوظة؛ المعالجة متوقفة." else
+                    "Requested position is outside saved subtitles; processing has stopped.")
+            }
             if (liveReadError) {
                 Text(if (isArabic) "تعذر تحميل نافذة الترجمة؛ لن يتم تجاوز الجزء المحفوظ." else
                     "Subtitle window could not load; playback remains limited to the valid page.")
@@ -383,6 +419,7 @@ fun PlayerPreviewScreen(
                         wantsPlayback = false
                         player.pause()
                     } else {
+                        unreachableSeek = false
                         wantsPlayback = true
                         waitingForSubtitles = false
                         if (player.playbackState == androidx.media3.common.Player.STATE_ENDED) requestLiveSeek(0L)

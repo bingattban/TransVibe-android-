@@ -9,7 +9,7 @@ class ProgressiveSeekContracts(unittest.TestCase):
         src = (ROOT / "presentation/screens/PlayerPreviewScreen.kt").read_text()
         self.assertIn("useController = !liveMode", src)
         self.assertIn("fun requestLiveSeek(positionMs: Long)", src)
-        self.assertIn("ProgressiveSeekPolicy.canSeek(loadedCoverage, requested)", src)
+        self.assertIn("ProgressiveSeekPolicy.canUsePage(matchingLive, loadedCoverage, loadedRange, requested)", src)
         self.assertIn("pendingSeekMs = requested", src)
         self.assertIn("if (liveMode) requestLiveSeek(it.startUs / 1000L)", src)
         self.assertIn("onValueChangeFinished", src)
