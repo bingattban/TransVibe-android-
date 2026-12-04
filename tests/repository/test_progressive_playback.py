@@ -11,7 +11,7 @@ class ProgressivePlaybackContract(unittest.TestCase):
         self.assertIn("existing == null, _progressivePlayback.value?.hasCues == true, maxWindowSamples", src)
         self.assertIn("ProgressiveWindowItem.WindowEnd", src)
         self.assertIn("batch = entities, session = progressiveSession", src)
-        self.assertLess(src.index("transcriptDao.upsertSegments(entities)"), src.index("batch = entities"))
+        self.assertLess(src.index("transcriptDao.commitAsrSegment("), src.index("batch = entities"))
         self.assertLess(src.index("batch = entities"), src.index("producer.join()"))
         self.assertIn("if (translated.isSuccess)", src)
         self.assertIn("progressiveAvailable = false", src)

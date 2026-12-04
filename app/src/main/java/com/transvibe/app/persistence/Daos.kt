@@ -48,6 +48,26 @@ interface TranscriptDao {
     suspend fun getLiveRows(jobId: String, targetLang: String, readStartUs: Long,
                             readEndUs: Long, maxRows: Int): List<LiveTranscriptRow>
 
+    @Query("SELECT MAX(sourceIndex) FROM transcript_segments WHERE jobId = :jobId")
+    suspend fun maxSavedSourceIndex(jobId: String): Int?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertNewAsrSegments(segments: List<TranscriptSegmentEntity>)
+
+    @Query("UPDATE jobs SET state = :state, lastCheckpointUs = :checkpointUs, updatedAtMs = :updatedAtMs WHERE jobId = :jobId")
+    suspend fun advanceAsrCheckpoint(jobId: String, state: String, checkpointUs: Long, updatedAtMs: Long): Int
+
+    // Room transaction: either the new transcript and checkpoint both commit, or neither does.
+    @androidx.room.Transaction
+    suspend fun commitAsrSegment(jobId: String, state: String, checkpointUs: Long,
+                                 updatedAtMs: Long, segments: List<TranscriptSegmentEntity>) {
+        require(segments.all { it.jobId == jobId }) { "ASR_JOB_MISMATCH" }
+        if (segments.isNotEmpty()) insertNewAsrSegments(segments)
+        check(advanceAsrCheckpoint(jobId, state, checkpointUs, updatedAtMs) == 1) {
+            "ASR_JOB_NOT_FOUND"
+        }
+    }
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSegments(segments: List<TranscriptSegmentEntity>)
 
