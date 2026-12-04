@@ -48,6 +48,16 @@ class CoGoFoundationContract(unittest.TestCase):
                 self.assertIn('android:roundIcon="@mipmap/ic_launcher_round"',xml)
                 self.assertIn('android:name=".TransVibeApplication"',xml)
                 continue
+            if rel == 'app/src/main/java/com/transvibe/app/media/MediaCodecAudioDecoder.kt':
+                source = target.read_text(encoding='utf-8')
+                changes = [("    ): Flow<DecodedAudioFrame> = streamDecodedRange(uri, trackIndex, startFromUs, null)\n\n    /** Range decoding is separate from the existing sequential AudioDecoder API.\n     * Seeking is codec preroll only; only clipped PCM reaches the caller. */\n    fun streamDecodedRange(\n        uri: Uri,\n        trackIndex: Int,\n        startFromUs: Long,\n        endExclusiveUs: Long?\n    ): Flow<DecodedAudioFrame> = flow {\n        require(startFromUs >= 0L && (endExclusiveUs == null || endExclusiveUs > startFromUs))\n        val extractor = MediaExtractor()", "    ): Flow<DecodedAudioFrame> = flow {\n        val extractor = MediaExtractor()"),
+                           ('MediaExtractor.SEEK_TO_PREVIOUS_SYNC', 'MediaExtractor.SEEK_TO_CLOSEST_SYNC'),
+                           ("                            val frame = DecodedAudioFrame(\n                                ptsUs = bufferInfo.presentationTimeUs.coerceAtLeast(0L),\n                                sampleRateHz = sampleRate,\n                                channelCount = channelCount,\n                                pcm16 = shorts\n                            )\n                            val clipped = PcmRangeClipper.clip(frame, startFromUs, endExclusiveUs)\n                            if (clipped != null) emit(clipped)\n                            // A decoded buffer starting at the exclusive end is outside the\n                            // requested range. Still release it before closing the decoder.\n                            if (endExclusiveUs != null && frame.ptsUs >= endExclusiveUs) {\n                                outputDone = true\n                            }", "                            emit(\n                                DecodedAudioFrame(\n                                    ptsUs = bufferInfo.presentationTimeUs.coerceAtLeast(0L),\n                                    sampleRateHz = sampleRate,\n                                    channelCount = channelCount,\n                                    pcm16 = shorts\n                                )\n                            )")]
+                for new, old in changes:
+                    self.assertEqual(source.count(new), 1)
+                    source = source.replace(new, old, 1)
+                self.assertEqual(hashlib.sha256(source.encode()).hexdigest(), item['sha256'])
+                continue
             # Stage 12: reverse only the additive provenance migration, then check the original hash.
             if rel == 'app/src/main/java/com/transvibe/app/persistence/Daos.kt':
                 source = target.read_text(encoding='utf-8')
