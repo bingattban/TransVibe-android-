@@ -20,6 +20,9 @@ interface JobDao {
     @Query("UPDATE jobs SET state = :state, lastCheckpointUs = :checkpointUs, updatedAtMs = :updatedAtMs WHERE jobId = :jobId")
     suspend fun updateProgress(jobId: String, state: String, checkpointUs: Long, updatedAtMs: Long)
 
+    @Query("UPDATE jobs SET liveReadyThroughUs = :readyUs WHERE jobId = :jobId")
+    suspend fun saveLiveCoverage(jobId: String, readyUs: Long?): Int
+
     @Query("DELETE FROM jobs WHERE jobId = :jobId")
     suspend fun deleteJob(jobId: String)
 }

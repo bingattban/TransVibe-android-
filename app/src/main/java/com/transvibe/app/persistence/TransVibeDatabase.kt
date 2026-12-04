@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         BenchmarkRunEntity::class,
         FreezeRecordEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 abstract class TransVibeDatabase : RoomDatabase() {
@@ -59,6 +59,13 @@ abstract class TransVibeDatabase : RoomDatabase() {
             }
         }
 
+        // Old jobs have no independently proven live coverage.
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `jobs` ADD COLUMN `liveReadyThroughUs` INTEGER")
+            }
+        }
+
         @Volatile
         private var INSTANCE: TransVibeDatabase? = null
 
@@ -69,7 +76,7 @@ abstract class TransVibeDatabase : RoomDatabase() {
                     TransVibeDatabase::class.java,
                     "transvibe.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { INSTANCE = it }
             }

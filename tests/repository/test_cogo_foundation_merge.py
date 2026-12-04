@@ -53,6 +53,7 @@ class CoGoFoundationContract(unittest.TestCase):
                 source = target.read_text(encoding='utf-8')
                 additions = ["    // Read a single published time range with its translations; avoid full-job joins in the live player.\n    @Query(\"\"\"\n        SELECT s.*, t.translatedText AS liveTranslation\n        FROM transcript_segments AS s\n        LEFT JOIN translations AS t ON t.segmentId = s.segmentId\n            AND t.jobId = s.jobId AND t.targetLanguage = :targetLang\n        WHERE s.jobId = :jobId AND s.startUs < :readEndUs\n            AND s.endUs > :readStartUs AND s.endUs <= :readEndUs\n        ORDER BY s.startUs, s.endUs, s.sourceIndex, s.segmentOrder\n        LIMIT :maxRows\n    \"\"\")\n    suspend fun getLiveRows(jobId: String, targetLang: String, readStartUs: Long,\n                            readEndUs: Long, maxRows: Int): List<LiveTranscriptRow>\n\n", "data class LiveTranscriptRow(\n    @androidx.room.Embedded val segment: TranscriptSegmentEntity,\n    val liveTranslation: String?\n)\n\n"]
                 additions.append("    @Query(\"SELECT MAX(sourceIndex) FROM transcript_segments WHERE jobId = :jobId\")\n    suspend fun maxSavedSourceIndex(jobId: String): Int?\n\n    @Insert(onConflict = OnConflictStrategy.ABORT)\n    suspend fun insertNewAsrSegments(segments: List<TranscriptSegmentEntity>)\n\n    @Query(\"UPDATE jobs SET state = :state, lastCheckpointUs = :checkpointUs, updatedAtMs = :updatedAtMs WHERE jobId = :jobId\")\n    suspend fun advanceAsrCheckpoint(jobId: String, state: String, checkpointUs: Long, updatedAtMs: Long): Int\n\n    // Room transaction: either the new transcript and checkpoint both commit, or neither does.\n    @androidx.room.Transaction\n    suspend fun commitAsrSegment(jobId: String, state: String, checkpointUs: Long,\n                                 updatedAtMs: Long, segments: List<TranscriptSegmentEntity>) {\n        require(segments.all { it.jobId == jobId }) { \"ASR_JOB_MISMATCH\" }\n        if (segments.isNotEmpty()) insertNewAsrSegments(segments)\n        check(advanceAsrCheckpoint(jobId, state, checkpointUs, updatedAtMs) == 1) {\n            \"ASR_JOB_NOT_FOUND\"\n        }\n    }\n\n")
+                additions.append("    @Query(\"UPDATE jobs SET liveReadyThroughUs = :readyUs WHERE jobId = :jobId\")\n    suspend fun saveLiveCoverage(jobId: String, readyUs: Long?): Int\n\n")
                 for addition in additions:
                     self.assertEqual(source.count(addition), 1)
                     source = source.replace(addition, '', 1)
@@ -63,12 +64,20 @@ class CoGoFoundationContract(unittest.TestCase):
                 addition = '    val updatedAtMs: Long,\n    val inputFingerprint: String? = null\n)'
                 self.assertEqual(source.count(addition), 1)
                 restored = source.replace(addition, '    val updatedAtMs: Long\n)', 1)
+                live_field = "    val createdAtMs: Long,\n    val updatedAtMs: Long,\n    val liveReadyThroughUs: Long? = null\n)"
+                self.assertEqual(restored.count(live_field), 1)
+                restored = restored.replace(live_field, "    val createdAtMs: Long,\n    val updatedAtMs: Long\n)", 1)
                 self.assertEqual(hashlib.sha256(restored.encode()).hexdigest(), item['sha256'])
                 continue
             if rel == 'app/src/main/java/com/transvibe/app/persistence/TransVibeDatabase.kt':
                 source = target.read_text(encoding='utf-8')
                 addition = "        // Existing translations remain visible; unknown provenance is never reused.\n        val MIGRATION_3_4 = object : Migration(3, 4) {\n            override fun migrate(db: SupportSQLiteDatabase) {\n                db.execSQL(\"ALTER TABLE `translations` ADD COLUMN `inputFingerprint` TEXT\")\n            }\n        }\n\n"
                 self.assertEqual(source.count(addition), 1)
+                live_migration = "        // Old jobs have no independently proven live coverage.\n        val MIGRATION_4_5 = object : Migration(4, 5) {\n            override fun migrate(db: SupportSQLiteDatabase) {\n                db.execSQL(\"ALTER TABLE `jobs` ADD COLUMN `liveReadyThroughUs` INTEGER\")\n            }\n        }\n\n"
+                self.assertEqual(source.count(live_migration), 1)
+                self.assertIn('version = 5,', source)
+                self.assertIn('.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)', source)
+                source = source.replace(live_migration, '', 1).replace('version = 5,', 'version = 4,', 1).replace(', MIGRATION_4_5)', ')', 1)
                 self.assertIn('version = 4,', source)
                 self.assertIn('.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)', source)
                 restored = source.replace(addition, '', 1).replace('version = 4,', 'version = 3,', 1).replace(

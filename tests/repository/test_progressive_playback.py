@@ -15,7 +15,7 @@ class ProgressivePlaybackContract(unittest.TestCase):
         self.assertLess(src.index("batch = entities"), src.index("producer.join()"))
         self.assertIn("if (translated.isSuccess)", src)
         self.assertIn("progressiveAvailable = false", src)
-        self.assertIn("if (existing == null)", src)
+        self.assertIn("if (existing == null) ProgressivePlayback(jobId) else recoveredLive", src)
         self.assertIn("releaseProgressiveSession(progressiveSession)", src)
 
     def test_live_route_and_read_only_job_scoped_preview(self):

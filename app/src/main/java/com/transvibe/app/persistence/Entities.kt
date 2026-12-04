@@ -25,7 +25,8 @@ data class JobEntity(
     val errorCode: String?,
     val errorMessage: String?,
     val createdAtMs: Long,
-    val updatedAtMs: Long
+    val updatedAtMs: Long,
+    val liveReadyThroughUs: Long? = null
 )
 
 @Entity(
