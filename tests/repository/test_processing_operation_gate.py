@@ -10,7 +10,7 @@ class ProcessingOperationGateContract(unittest.TestCase):
         self.assertEqual(source.count("= operationGate.run {"), 2)
         self.assertIn("runJobLocked(mediaUri,", source)
         self.assertIn("translateCachedTranscriptLocked(jobId, sourceLang, targetLang, reuseSaved = true)", source)
-        self.assertIn("translateCachedTranscriptLocked(jobId, sourceLangHint, targetLang, reuseSaved, onSegmentDone)", source)
+        self.assertIn("translateCachedTranscriptLocked(jobId, sourceLangHint, targetLang, reuseSaved, onSegmentDone = onSegmentDone)", source)
 
     def test_replacement_and_cancel_are_owner_scoped(self):
         source = (ROOT / "platform/TransVibeProcessingService.kt").read_text()

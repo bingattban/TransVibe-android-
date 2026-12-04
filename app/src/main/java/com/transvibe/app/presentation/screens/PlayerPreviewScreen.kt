@@ -91,14 +91,22 @@ fun PlayerPreviewScreen(
     jobId: String,
     viewModel: TransVibeViewModel,
     isArabic: Boolean,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    liveMode: Boolean = false
 ) {
     val context = LocalContext.current
     val lifecycleOwner = context as? LifecycleOwner
-    val jobMeta by viewModel.activeJobEntity.collectAsState()
+    val savedJobMeta by viewModel.activeJobEntity.collectAsState()
     val cues by viewModel.activeCues.collectAsState()
+    val live by viewModel.progressivePlayback.collectAsState()
+    val matchingLive = live?.takeIf { it.jobId == jobId }
+    var liveJobMeta by remember(jobId) { mutableStateOf<com.transvibe.app.persistence.JobEntity?>(null) }
+    var liveCues by remember(jobId) { mutableStateOf(emptyList<SubtitleCue>()) }
+    var loadedCoverage by remember(jobId) { mutableStateOf<com.transvibe.app.processing.ProgressivePlayback?>(null) }
+    var waitingForSubtitles by remember(jobId) { mutableStateOf(false) }
+    val jobMeta = if (liveMode) liveJobMeta else savedJobMeta
     val mediaUriString = previewMediaUriForJob(jobId, jobMeta?.jobId, jobMeta?.mediaUriString)
-    val currentCues = if (mediaUriString != null) cues else emptyList()
+    val currentCues = if (mediaUriString == null) emptyList() else if (liveMode) liveCues else cues
     var currentPosMs by remember { mutableLongStateOf(0L) }
     var activeTab by rememberSaveable { mutableIntStateOf(0) }
     var editingCue by remember { mutableStateOf<SubtitleCue?>(null) }
@@ -114,7 +122,18 @@ fun PlayerPreviewScreen(
 
     val scheme = MaterialTheme.colorScheme
 
-    LaunchedEffect(jobId) { viewModel.loadJobCues(jobId) }
+    LaunchedEffect(jobId) { if (!liveMode) viewModel.loadJobCues(jobId) }
+    LaunchedEffect(jobId, matchingLive) {
+        if (liveMode && matchingLive != null) {
+            val snapshot = viewModel.readProgressivePreview(jobId)
+            if (snapshot.first?.jobId == jobId) {
+                liveJobMeta = snapshot.first
+                liveCues = snapshot.second.filter { it.endUs <= matchingLive.readyThroughUs }
+                // Playback may advance only after the corresponding cues were loaded.
+                loadedCoverage = matchingLive
+            }
+        }
+    }
 
     val player = remember(context) { ExoPlayer.Builder(context).build() }
     LaunchedEffect(player, mediaUriString) {
@@ -124,6 +143,7 @@ fun PlayerPreviewScreen(
         if (mediaUriString != null) {
             player.setMediaItem(MediaItem.fromUri(Uri.parse(mediaUriString)))
             player.prepare()
+            if (liveMode) player.playWhenReady = true
         }
     }
 
@@ -134,9 +154,27 @@ fun PlayerPreviewScreen(
         }
     }
 
+    LaunchedEffect(player, liveMode, matchingLive, loadedCoverage) {
+        if (!liveMode) return@LaunchedEffect
+        while (true) {
+            val playable = matchingLive != null && loadedCoverage?.canPlay(player.currentPosition) == true
+            if (player.playWhenReady && !playable) {
+                player.pause()
+                waitingForSubtitles = true
+            } else if (waitingForSubtitles && playable && (matchingLive?.running == true || matchingLive?.complete == true)) {
+                waitingForSubtitles = false
+                player.play()
+            }
+            delay(100L)
+        }
+    }
+
     DisposableEffect(player, lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) player.pause()
+            if (event == Lifecycle.Event.ON_STOP) {
+                waitingForSubtitles = false
+                player.pause()
+            }
         }
         lifecycleOwner?.lifecycle?.addObserver(observer)
         onDispose {
@@ -150,7 +188,10 @@ fun PlayerPreviewScreen(
         val posUs = currentPosMs * 1000L
         posUs in it.startUs..it.endUs
     }
-    val activeText = activeCue?.let { cueDisplayText(it, displayMode) }.orEmpty()
+    val activeText = activeCue?.let { cue ->
+        if (liveMode && displayMode != "original" && jobMeta?.targetLanguageSetting == "ar" &&
+            cue.effectiveTranslation.isNullOrBlank()) "" else cueDisplayText(cue, displayMode)
+    }.orEmpty()
 
     Column(
         modifier = Modifier
@@ -229,6 +270,29 @@ fun PlayerPreviewScreen(
             }
         }
 
+        if (liveMode) {
+            Text(
+                text = when {
+                    matchingLive?.complete == true -> if (isArabic) "اكتملت الترجمة" else "Translation complete"
+                    matchingLive?.running != true -> if (isArabic) "توقفت المعالجة؛ المقاطع الجاهزة محفوظة" else "Processing stopped; ready subtitles saved"
+                    waitingForSubtitles -> if (isArabic) "انتظار تجهيز الترجمة التالية..." else "Waiting for the next subtitles..."
+                    else -> if (isArabic) "الترجمة مستمرة في الخلفية" else "Translation continues in background"
+                },
+                color = scheme.primary,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+                text = (if (isArabic) "الترجمة الجاهزة: " else "Subtitles ready: ") +
+                    SrtVttExporter.formatTimestamp(loadedCoverage?.readyThroughUs ?: 0L, '.'),
+                style = MaterialTheme.typography.bodySmall
+            )
+            if (waitingForSubtitles) {
+                TextButton(onClick = { waitingForSubtitles = false; player.pause() }) {
+                    Text(if (isArabic) "إلغاء الاستئناف التلقائي" else "Cancel automatic resume")
+                }
+            }
+        }
+
         // Studio Workspace Tabs
         ScrollablePillTabs(
             tabs = listOf(
@@ -247,7 +311,7 @@ fun PlayerPreviewScreen(
                     displayMode = displayMode,
                     isArabic = isArabic,
                     onSeek = { player.seekTo(it.startUs / 1000L) },
-                    onEdit = { editingCue = it }
+                    onEdit = { if (!liveMode) editingCue = it }
                 )
             } else {
                 LazyColumn(

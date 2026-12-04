@@ -23,6 +23,7 @@ class PlayerPreviewJobSourceTest(unittest.TestCase):
             'jobId: String,',
             'viewModel.activeJobEntity.collectAsState()',
             'LaunchedEffect(jobId)',
+            'viewModel.readProgressivePreview(jobId)',
             'viewModel.loadJobCues(jobId)',
             'previewMediaUriForJob(jobId, jobMeta?.jobId, jobMeta?.mediaUriString)',
             'LaunchedEffect(player, mediaUriString)',

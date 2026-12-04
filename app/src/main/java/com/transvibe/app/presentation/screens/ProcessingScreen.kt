@@ -83,11 +83,13 @@ fun ProcessingScreen(
     viewModel: TransVibeViewModel,
     isArabic: Boolean,
     onBackHome: () -> Unit,
-    onOpenResults: (String) -> Unit
+    onOpenResults: (String) -> Unit,
+    onWatchVideo: (String) -> Unit
 ) {
     val app = LocalContext.current.applicationContext as Application
     val progress by viewModel.processingProgress.collectAsState()
     val jobId by viewModel.activeJobId.collectAsState()
+    val live by viewModel.progressivePlayback.collectAsState()
 
     var clockMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(Unit) {
@@ -166,6 +168,26 @@ fun ProcessingScreen(
                 }
 
                 if (isActive) {
+                    val ready = live?.takeIf { it.jobId == jobId && it.running && it.canPlay(0L) }
+                    if (ready != null) {
+                        PrimaryActionButton(
+                            text = if (isArabic) "متابعة الفيديو" else "Watch Video",
+                            onClick = { onWatchVideo(ready.jobId) },
+                            icon = Icons.Rounded.Subtitles,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            text = if (isArabic) "تستمر الترجمة في الخلفية • الجاهز: ${ready.readyThroughUs / 1_000_000L} ث"
+                            else "Translation continues in background • Ready: ${ready.readyThroughUs / 1_000_000L}s",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    } else {
+                        Text(
+                            text = if (isArabic) "سيظهر خيار متابعة الفيديو عند تجهيز أول ترجمة." else
+                                "Watch Video appears when the first subtitles are ready.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                     FilledTonalButton(
                         onClick = onBackHome,
                         modifier = Modifier
