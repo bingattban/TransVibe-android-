@@ -49,6 +49,16 @@ class TransVibeViewModel(private val container: AppContainer) : ViewModel() {
     val jobs: Flow<List<JobEntity>> = container.database.jobDao().observeAllJobs()
     val processingProgress: StateFlow<ProcessingProgress?> = container.orchestrator.progress
 
+    // Job-scoped read-only preview: never overwrite another screen's active result.
+    val progressivePlayback = container.orchestrator.progressivePlayback
+
+    suspend fun readProgressivePreview(jobId: String): Pair<JobEntity?, List<SubtitleCue>> {
+        val job = container.database.jobDao().getJob(jobId)
+        val cues = if (job == null) emptyList() else
+            container.orchestrator.loadCuesForJob(jobId, job.targetLanguageSetting)
+        return job to cues
+    }
+
     private val _selectedModel = MutableStateFlow(ModelCatalog.findById(ModelCatalog.WHISPER_TINY_ID)!!)
     val selectedModel: StateFlow<ModelDefinition> = _selectedModel.asStateFlow()
 

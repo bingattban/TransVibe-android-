@@ -212,6 +212,10 @@ class CoGoFoundationContract(unittest.TestCase):
                 export_old = "            val content = if (asVtt) {\n                container.subtitleExporter.exporter.formatVtt(_activeCues.value, bilingual)\n            } else {\n                container.subtitleExporter.exporter.formatSrt(_activeCues.value, bilingual)\n            }"
                 self.assertEqual(original.count(export_new), 1)
                 original = original.replace(export_new, export_old, 1)
+                # Progressive preview adds a job-scoped reader, without replacing existing results.
+                live_preview = "    // Job-scoped read-only preview: never overwrite another screen's active result.\n    val progressivePlayback = container.orchestrator.progressivePlayback\n\n    suspend fun readProgressivePreview(jobId: String): Pair<JobEntity?, List<SubtitleCue>> {\n        val job = container.database.jobDao().getJob(jobId)\n        val cues = if (job == null) emptyList() else\n            container.orchestrator.loadCuesForJob(jobId, job.targetLanguageSetting)\n        return job to cues\n    }\n\n"
+                self.assertEqual(original.count(live_preview), 1)
+                original = original.replace(live_preview, '', 1)
                 vad_controls = re.compile(r'    // BEGIN auxiliary Silero VAD controls\n.*?    // END auxiliary Silero VAD controls\n\n', re.S)
                 self.assertEqual(len(vad_controls.findall(original)), 1)
                 original = vad_controls.sub('', original, count=1)

@@ -78,6 +78,8 @@ class ProcessingOrchestrator(
     private val operationGate = ProcessingOperationGate()
     private val _progress = MutableStateFlow<ProcessingProgress?>(null)
     val progress: StateFlow<ProcessingProgress?> = _progress.asStateFlow()
+    private val _progressivePlayback = MutableStateFlow<ProgressivePlayback?>(null)
+    val progressivePlayback: StateFlow<ProgressivePlayback?> = _progressivePlayback.asStateFlow()
 
     suspend fun runJob(
         mediaUri: Uri,
@@ -102,6 +104,7 @@ class ProcessingOrchestrator(
     ): Result<String> {
         val jobId = existingJobId ?: UUID.randomUUID().toString()
         val startedMs = System.currentTimeMillis()
+        _progressivePlayback.value = null
 
         RoutingPolicy.resolveLanguageCompatibility(model, sourceLang, targetLang).getOrElse {
             return Result.failure(it)
@@ -216,6 +219,10 @@ class ProcessingOrchestrator(
 
             if (resampler is AudioResampler) resampler.reset()
 
+            // Initial live mode is fresh-job only: a resumed prefix is not assumed translated.
+            if (existing == null) _progressivePlayback.value = ProgressivePlayback(jobId)
+            var progressiveAvailable = existing == null
+            val progressiveSession = TranslationBatchSession()
             val totalAudioMs = inspection.durationUs / 1000L
             val pcmBudget = PcmQueueBudget(resourcePlan.queueCapacity)
             val channel = Channel<AudioSegment>(
@@ -234,6 +241,7 @@ class ProcessingOrchestrator(
                 coroutineScope {
                 val producer = launch(Dispatchers.IO) {
                     val maxWindowSamples = ProcessingResourcePolicy.MAX_WINDOW_SAMPLES
+                    var windowLimit = if (existing == null) ProgressivePlayback.FIRST_WINDOW_SAMPLES else maxWindowSamples
                     val windowBuf = FloatArray(maxWindowSamples)
                     var windowCount = 0
                     var windowStartUs = resumeFromUs
@@ -251,12 +259,12 @@ class ProcessingOrchestrator(
                             if (windowCount == 0) {
                                 windowStartUs = frame.ptsUs + Timebase.samplesToMicros(offset.toLong())
                             }
-                            val copyCount = (maxWindowSamples - windowCount).coerceAtMost(resampled.size - offset)
+                            val copyCount = (windowLimit - windowCount).coerceAtMost(resampled.size - offset)
                             System.arraycopy(resampled, offset, windowBuf, windowCount, copyCount)
                             windowCount += copyCount
                             offset += copyCount
 
-                            if (windowCount >= maxWindowSamples) {
+                            if (windowCount >= windowLimit) {
                                 dispatchVadSlicedSegments(
                                     pcm = windowBuf.copyOf(windowCount),
                                     baseStartUs = windowStartUs,
@@ -269,6 +277,7 @@ class ProcessingOrchestrator(
                                     nextIndex = { chunkIdx++ }
                                 )
                                 windowCount = 0
+                                windowLimit = maxWindowSamples
                             }
                         }
                     }
@@ -342,6 +351,28 @@ class ProcessingOrchestrator(
                             }
                             if (entities.isNotEmpty()) transcriptDao.upsertSegments(entities)
                             jobDao.updateProgress(jobId, JobState.RECOGNIZING.name, seg.endUs, System.currentTimeMillis())
+                            // Translate only newly saved rows, using one bounded translator session.
+                            // An early translation failure must not discard the remaining ASR.
+                            if (progressiveAvailable) {
+                                val translated = if (targetLang == "ar" && entities.isNotEmpty()) {
+                                    telemetry.measure(PerformanceStage.TRANSLATE) {
+                                        translateCachedTranscriptLocked(
+                                            jobId, sourceLang, targetLang, reuseSaved = false,
+                                            batch = entities, session = progressiveSession,
+                                            onSegmentDone = null
+                                        )
+                                    }
+                                } else Result.success(entities.size)
+                                if (translated.isSuccess) {
+                                    _progressivePlayback.value = _progressivePlayback.value?.advance(
+                                        seg.endUs.coerceAtMost(inspection.durationUs), entities.isNotEmpty()
+                                    )
+                                } else {
+                                    // Do not expose a prefix containing a failed translation.
+                                    // The final pass will retry using the normal validated cache.
+                                    progressiveAvailable = false
+                                }
+                            }
                         } finally {
                             seg.close()
                         }
@@ -354,6 +385,7 @@ class ProcessingOrchestrator(
             } finally {
                 // Releases all queued but undelivered segments, including cancelled sends.
                 channel.cancel()
+                releaseProgressiveSession(progressiveSession)
                 telemetry.record(PerformanceStage.STREAM, streamingStarted)
                 telemetry.recordPcm(pcmBudget.peakBytes, pcmBudget.activeBytes)
                 telemetry.sample()
@@ -424,6 +456,7 @@ class ProcessingOrchestrator(
                 asrEngine.engineId, model.modelId
             )
             outcome = PerformanceOutcome.COMPLETED
+            _progressivePlayback.value = _progressivePlayback.value?.finish(inspection.durationUs)
             return Result.success(jobId)
         } catch (ce: CancellationException) {
             outcome = PerformanceOutcome.CANCELLED
@@ -452,6 +485,7 @@ class ProcessingOrchestrator(
             )
             return Result.failure(t)
         } finally {
+            _progressivePlayback.value = _progressivePlayback.value?.stop()
             try {
                 try {
                     asrEngine.close()
@@ -531,7 +565,7 @@ class ProcessingOrchestrator(
         reuseSaved: Boolean = false,
         onSegmentDone: ((Int, Int) -> Unit)? = null
     ): Result<Int> = operationGate.run {
-        translateCachedTranscriptLocked(jobId, sourceLangHint, targetLang, reuseSaved, onSegmentDone)
+        translateCachedTranscriptLocked(jobId, sourceLangHint, targetLang, reuseSaved, onSegmentDone = onSegmentDone)
     }
 
     // Called directly from runJobLocked: the outer gate is already held.
@@ -540,9 +574,11 @@ class ProcessingOrchestrator(
         sourceLangHint: String,
         targetLang: String,
         reuseSaved: Boolean,
+        batch: List<TranscriptSegmentEntity>? = null,
+        session: TranslationBatchSession? = null,
         onSegmentDone: ((Int, Int) -> Unit)?
     ): Result<Int> {
-        val entities = transcriptDao.getSegmentsForJob(jobId)
+        val entities = batch ?: transcriptDao.getSegmentsForJob(jobId)
         if (entities.isEmpty()) {
             return Result.failure(IllegalStateException("No cached transcript segments for job $jobId"))
         }
@@ -551,12 +587,12 @@ class ProcessingOrchestrator(
             transcriptDao.getTranslationsForJob(jobId, targetLang).associateBy { it.segmentId }
         } else emptyMap()
         var reusedCount = 0
-        val pipeline = TranslationPipeline(translationEngine)
+        val pipeline = session?.pipeline ?: TranslationPipeline(translationEngine)
         val translationStartedMs = android.os.SystemClock.elapsedRealtime()
         val checkpoint = RecoverableCheckpoint<TranslationEntity>(16) { rows ->
             transcriptDao.upsertTranslations(rows)
         }
-        val leasedPacks = mutableSetOf<String>()
+        val leasedPacks = session?.leasedPacks ?: mutableSetOf<String>()
 
         try {
             val translatableCount = entities.count { it.originalText.isNotBlank() }
@@ -620,16 +656,33 @@ class ProcessingOrchestrator(
                 checkpoint.flush()
             }
         } finally {
-            try {
-                withContext(NonCancellable) {
-                    (translationEngine as? MlKitTranslationEngine)?.releaseIdleTranslators()
+            if (session == null) {
+                try {
+                    withContext(NonCancellable) {
+                        (translationEngine as? MlKitTranslationEngine)?.releaseIdleTranslators()
+                    }
+                } finally {
+                    leasedPacks.forEach { translationPackManager.releasePackLease(it) }
+                    Log.i("TransVibeTranslation", "engineCalls=" + pipeline.engineCalls +
+                        " cacheHits=" + pipeline.cacheHits + " persistedReused=" + reusedCount +
+                        " elapsedMs=" + (android.os.SystemClock.elapsedRealtime() - translationStartedMs))
                 }
-            } finally {
-                leasedPacks.forEach { translationPackManager.releasePackLease(it) }
-                Log.i("TransVibeTranslation", "engineCalls=" + pipeline.engineCalls +
-                    " cacheHits=" + pipeline.cacheHits + " persistedReused=" + reusedCount +
-                    " elapsedMs=" + (android.os.SystemClock.elapsedRealtime() - translationStartedMs))
             }
+        }
+    }
+
+    private inner class TranslationBatchSession {
+        val pipeline = TranslationPipeline(translationEngine)
+        val leasedPacks = mutableSetOf<String>()
+    }
+
+    private suspend fun releaseProgressiveSession(session: TranslationBatchSession) {
+        try {
+            withContext(NonCancellable) {
+                (translationEngine as? MlKitTranslationEngine)?.releaseIdleTranslators()
+            }
+        } finally {
+            session.leasedPacks.forEach { translationPackManager.releasePackLease(it) }
         }
     }
 

@@ -98,6 +98,7 @@ object Routes {
     const val PROCESSING = "processing"
     const val RESULTS = "results/{jobId}"
     const val PLAYER = "player/{jobId}"
+    const val LIVE_PLAYER = "watch/{jobId}"
     const val HISTORY = "history"
     const val BENCHMARK = "benchmark"
     const val SETTINGS = "settings"
@@ -293,6 +294,9 @@ fun TransVibeNavGraph(
                             navController.navigate("results/$jobId") {
                                 popUpTo(Routes.HOME)
                             }
+                        },
+                        onWatchVideo = { jobId ->
+                            navController.navigate("watch/$jobId")
                         }
                     )
                 }
@@ -318,6 +322,19 @@ fun TransVibeNavGraph(
                         jobId = previewJobId,
                         viewModel = viewModel,
                         isArabic = isArabic,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+                composable(
+                    Routes.LIVE_PLAYER,
+                    arguments = listOf(navArgument("jobId") { type = NavType.StringType })
+                ) { entry ->
+                    val liveJobId = entry.arguments?.getString("jobId") ?: ""
+                    PlayerPreviewScreen(
+                        jobId = liveJobId,
+                        viewModel = viewModel,
+                        isArabic = isArabic,
+                        liveMode = true,
                         onBack = { navController.popBackStack() }
                     )
                 }
