@@ -37,13 +37,20 @@ class SherpaRuntimeGate(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "SHA-256"):
                     runtime.verify(path)
 
+    def test_checked_in_archive_is_exact_official_runtime(self):
+        path = ROOT / "app" / "libs" / runtime.NAME
+        self.assertEqual([path], list(path.parent.glob("sherpa-onnx-*.aar")))
+        self.assertEqual(path, runtime.verify(path))
+
     def test_workflow_provisions_before_gradle_and_packages_aar(self):
         workflow = (ROOT / ".github/workflows/android-ci.yml").read_text()
-        self.assertEqual(workflow.count("python3 tools/provision_sherpa_runtime.py"), 2)
+        self.assertEqual(workflow.count("python3 tools/provision_sherpa_runtime.py --verify-only"), 2)
         for job, target in (("unit-tests:", ":app:testDebugUnitTest"), ("signed-apks:", ":app:assemblePreview")):
             body = workflow.split("  " + job, 1)[1]
-            self.assertLess(body.index("python3 tools/provision_sherpa_runtime.py"), body.index(target))
-        self.assertIn("zip -q TransVibe-CodeOnTheGo-source.zip app/libs/sherpa-onnx-1.13.5.aar", workflow)
+            self.assertLess(body.index("python3 tools/provision_sherpa_runtime.py --verify-only"), body.index(target))
+        self.assertIn("git ls-files --error-unmatch app/libs/sherpa-onnx-1.13.5.aar", workflow)
+        self.assertIn("git archive --format=zip --output=TransVibe-CodeOnTheGo-source.zip HEAD", workflow)
+        self.assertNotIn("zip -q TransVibe-CodeOnTheGo-source.zip", workflow)
         self.assertIn("needs: [source-gate, unit-tests, native-compat]", workflow)
 
 

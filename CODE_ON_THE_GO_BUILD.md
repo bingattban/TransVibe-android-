@@ -61,6 +61,8 @@ MlKitInitProvider, CoreComponentFactory, MainActivity, TransVibeApplication
 or the ARM64 Whisper binary. This verifies packaged code but is not a
 real-device launch test. DO NOT install the CoGo APK if this verification fails.
 
+The repository and both source ZIP formats now include the verified Sherpa ONNX 1.13.5 AAR, Whisper JNI and native-provenance.json. Do not manually add a second ONNX Runtime AAR or copy Sherpa JNI libraries. Standard Gradle dependencies still require a first-time sync.
+
 Important: the source ZIP does NOT contain every Google Maven AAR/JAR.
 The pinned Gradle dependencies must be downloaded at least once during
 Sync/build (and can then be cached locally). Large speech/translation model

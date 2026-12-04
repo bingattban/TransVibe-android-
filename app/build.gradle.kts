@@ -318,6 +318,22 @@ val verifyManualLocalLibraries = tasks.register("verifyManualLocalLibraries") {
             "LOCAL LIBRARY ERROR: keep exactly one Sherpa-ONNX AAR version under app/libs/."
         }
         sherpaArchives.forEach { archive ->
+            check(archive.name == "sherpa-onnx-1.13.5.aar" && archive.length() == 49_095_090L) {
+                "LOCAL LIBRARY ERROR: use the exact checked-in Sherpa ONNX 1.13.5 AAR."
+            }
+            val sherpaDigest = MessageDigest.getInstance("SHA-256")
+            archive.inputStream().buffered().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    sherpaDigest.update(buffer, 0, count)
+                }
+            }
+            check(sherpaDigest.digest().joinToString("") { "%02x".format(it) } ==
+                "6419cd8bc983e0c4fab06067f0fe0313fdc0f7103818ac1e7a08d50787b7a82b") {
+                "LOCAL LIBRARY ERROR: Sherpa ONNX SHA-256 mismatch."
+            }
             ZipFile(archive).use { aar ->
                 val entries = aar.entries().asSequence().map { entry -> entry.name }.toSet()
                 check("classes.jar" in entries && "AndroidManifest.xml" in entries) {

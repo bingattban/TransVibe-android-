@@ -49,6 +49,10 @@ class ManualNativeLibraryImports(unittest.TestCase):
             self.assertEqual('bingattban/TransVibe-so-', metadata.get('builder_repository'))
             self.assertEqual('ggml-tiny.bin', metadata.get('first_model'))
             self.assertEqual(hashlib.sha256(native[0].read_bytes()).hexdigest(), metadata.get('binary_sha256'))
-        self.assertFalse(archives, 'Sherpa AAR must not be fabricated during Whisper Tiny stage')
+        # The owner now requires the exact official Sherpa runtime in every checkout.
+        self.assertEqual(['sherpa-onnx-1.13.5.aar'], sorted(x.name for x in archives))
+        self.assertEqual(49095090, archives[0].stat().st_size)
+        self.assertEqual('6419cd8bc983e0c4fab06067f0fe0313fdc0f7103818ac1e7a08d50787b7a82b',
+                         hashlib.sha256(archives[0].read_bytes()).hexdigest())
 
 if __name__=='__main__': unittest.main()
