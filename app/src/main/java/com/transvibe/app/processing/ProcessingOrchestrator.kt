@@ -181,9 +181,10 @@ class ProcessingOrchestrator(
                 // words survived; otherwise a retry jumps to the end again.
                 val hasSavedTranscript = validResume && transcriptDao.getSegmentsForJob(jobId)
                     .any { it.originalText.isNotBlank() }
-                if (hasSavedTranscript) existing.lastCheckpointUs else 0L
+                if (hasSavedTranscript) AsrRecoveryPolicy.resumeCheckpoint(existing.lastCheckpointUs, inspection.durationUs) else 0L
             } else 0L
 
+            val firstSourceIndex = AsrRecoveryPolicy.nextSourceIndex(transcriptDao.maxSavedSourceIndex(jobId))
             val now = System.currentTimeMillis()
             jobDao.upsertJob(
                 JobEntity(
@@ -245,7 +246,7 @@ class ProcessingOrchestrator(
                     val windowBuf = FloatArray(maxWindowSamples)
                     var windowCount = 0
                     var windowStartUs = resumeFromUs
-                    var chunkIdx = (resumeFromUs / 1_000_000L).toInt()
+                    var chunkIdx = firstSourceIndex
 
                     decoder.streamDecodedPcm(mediaUri, trackIndex, resumeFromUs).collect { frame ->
                         if (frame.pcm16.isNotEmpty()) decodedFrames.incrementAndGet()
@@ -274,7 +275,10 @@ class ProcessingOrchestrator(
                                     candidateSegments = candidateSegments,
                                     vadFallbackWindows = vadFallbackWindows,
                                     admissionStats = admissionStats,
-                                    nextIndex = { chunkIdx++ }
+                                    nextIndex = {
+                                        check(chunkIdx < Int.MAX_VALUE) { "ASR_SOURCE_INDEX_EXHAUSTED" }
+                                        chunkIdx++
+                                    }
                                 )
                                 windowCount = 0
                                 windowLimit = ProgressivePlayback.windowSamples(
@@ -294,7 +298,10 @@ class ProcessingOrchestrator(
                             candidateSegments = candidateSegments,
                             vadFallbackWindows = vadFallbackWindows,
                             admissionStats = admissionStats,
-                            nextIndex = { chunkIdx++ }
+                            nextIndex = {
+                                        check(chunkIdx < Int.MAX_VALUE) { "ASR_SOURCE_INDEX_EXHAUSTED" }
+                                        chunkIdx++
+                                    }
                         )
                     }
                     channel.close()
@@ -367,8 +374,11 @@ class ProcessingOrchestrator(
                                     modelId = ts.modelId
                                 )
                             }
-                            if (entities.isNotEmpty()) transcriptDao.upsertSegments(entities)
-                            jobDao.updateProgress(jobId, JobState.RECOGNIZING.name, seg.endUs, System.currentTimeMillis())
+                            transcriptDao.commitAsrSegment(
+                                jobId, JobState.RECOGNIZING.name,
+                                AsrRecoveryPolicy.resumeCheckpoint(seg.endUs, inspection.durationUs),
+                                System.currentTimeMillis(), entities
+                            )
                             // Translate only newly saved rows, using one bounded translator session.
                             // An early translation failure must not discard the remaining ASR.
                             if (progressiveAvailable) {
