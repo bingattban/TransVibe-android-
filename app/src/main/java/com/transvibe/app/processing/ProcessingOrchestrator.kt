@@ -184,6 +184,13 @@ class ProcessingOrchestrator(
                 if (hasSavedTranscript) AsrRecoveryPolicy.resumeCheckpoint(existing.lastCheckpointUs, inspection.durationUs) else 0L
             } else 0L
 
+            // Compatibility was checked above. Only the independently saved watermark
+            // and exact translation provenance can restore an early playback prefix.
+            val recoveredLive = if (existing != null && existing.liveReadyThroughUs != null) {
+                LiveRecoveryPolicy.restore(existing, targetLang, inspection.durationUs,
+                    transcriptDao.getSegmentsForJob(jobId),
+                    if (targetLang == "ar") transcriptDao.getTranslationsForJob(jobId, targetLang) else emptyList())
+            } else null
             val firstSourceIndex = AsrRecoveryPolicy.nextSourceIndex(transcriptDao.maxSavedSourceIndex(jobId))
             val now = System.currentTimeMillis()
             jobDao.upsertJob(
@@ -207,7 +214,8 @@ class ProcessingOrchestrator(
                     errorCode = null,
                     errorMessage = null,
                     createdAtMs = existing?.createdAtMs ?: now,
-                    updatedAtMs = now
+                    updatedAtMs = now,
+                    liveReadyThroughUs = recoveredLive?.readyThroughUs
                 )
             )
 
@@ -220,8 +228,10 @@ class ProcessingOrchestrator(
 
             if (resampler is AudioResampler) resampler.reset()
 
-            // Initial live mode is fresh-job only: a resumed prefix is not assumed translated.
-            if (existing == null) _progressivePlayback.value = ProgressivePlayback(jobId)
+            // Restore only the verified saved prefix. The resumed decoder may seek
+            // before or after the old ASR checkpoint, so do not extend its live
+            // watermark until the ordinary final translation validation succeeds.
+            _progressivePlayback.value = if (existing == null) ProgressivePlayback(jobId) else recoveredLive
             var progressiveAvailable = existing == null
             val progressiveSession = TranslationBatchSession()
             val totalAudioMs = inspection.durationUs / 1000L
@@ -318,6 +328,11 @@ class ProcessingOrchestrator(
                                 )
                                 if (previous?.hasCues == false && next?.canPlay(0L) == true) {
                                     telemetry.recordFirstPlayable()
+                                }
+                                if (next != null) {
+                                    check(jobDao.saveLiveCoverage(jobId, next.readyThroughUs) == 1) {
+                                        "LIVE_JOB_NOT_FOUND"
+                                    }
                                 }
                                 _progressivePlayback.value = next
                             }
@@ -478,6 +493,9 @@ class ProcessingOrchestrator(
                 }
             }
 
+            if (_progressivePlayback.value != null) {
+                check(jobDao.saveLiveCoverage(jobId, inspection.durationUs) == 1) { "LIVE_JOB_NOT_FOUND" }
+            }
             jobDao.updateProgress(jobId, JobState.COMPLETED.name, inspection.durationUs, System.currentTimeMillis())
             _progress.value = ProcessingProgress(
                 jobId, JobState.COMPLETED, "Completed",
