@@ -36,6 +36,8 @@ import com.transvibe.app.subtitles.HallucinationDetector
 import com.transvibe.app.subtitles.SubtitleCueValidator
 import com.transvibe.app.translation.TranslationPackManager
 import com.transvibe.app.translation.TranslationPipeline
+import com.transvibe.app.translation.TranslationReusePolicy
+import com.transvibe.app.translation.TranslationRoutingPolicy
 import com.transvibe.app.translation.MlKitTranslationEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -148,6 +150,17 @@ class ProcessingOrchestrator(
                     currentPreprocessingVersion = 1,
                     currentProfileVersion = profile.profileVersion
                 )
+                // Do not combine an old job's transcript with a different media/model/profile.
+                // Leave old data intact; a new job is required to reprocess incompatible input.
+                if (!validResume) {
+                    val message = "RESUME_INPUT_CHANGED: Start a new job; previous results were kept."
+                    _progress.value = ProcessingProgress(
+                        jobId, JobState.FAILED, "Recovery incompatible", 0L,
+                        inspection.durationUs / 1000L, System.currentTimeMillis() - startedMs,
+                        asrEngine.engineId, model.modelId, warningMessage = message
+                    )
+                    return Result.failure(IllegalStateException(message))
+                }
                 // A persisted time checkpoint alone cannot prove that any ASR
                 // words survived; otherwise a retry jumps to the end again.
                 val hasSavedTranscript = validResume && transcriptDao.getSegmentsForJob(jobId)
@@ -367,7 +380,7 @@ class ProcessingOrchestrator(
                 )
                 val translationStart = telemetry.now()
                 val trRes = try {
-                    retranslateCachedTranscript(jobId, sourceLang, targetLang) { completed, total ->
+                    retranslateCachedTranscript(jobId, sourceLang, targetLang, reuseSaved = true) { completed, total ->
                     telemetry.sample()
                     _progress.value = ProcessingProgress(
                         jobId, JobState.TRANSLATING, "Translation $completed/$total",
@@ -502,13 +515,18 @@ class ProcessingOrchestrator(
         jobId: String,
         sourceLangHint: String,
         targetLang: String = "ar",
+        reuseSaved: Boolean = false,
         onSegmentDone: ((Int, Int) -> Unit)? = null
     ): Result<Int> {
         val entities = transcriptDao.getSegmentsForJob(jobId)
         if (entities.isEmpty()) {
             return Result.failure(IllegalStateException("No cached transcript segments for job $jobId"))
         }
-        val existingMap = transcriptDao.getTranslationsForJob(jobId, targetLang).associateBy { it.segmentId }
+        val job = jobDao.getJob(jobId)
+        val existingMap = if (reuseSaved) {
+            transcriptDao.getTranslationsForJob(jobId, targetLang).associateBy { it.segmentId }
+        } else emptyMap()
+        var reusedCount = 0
         val pipeline = TranslationPipeline(translationEngine)
         val translationStartedMs = android.os.SystemClock.elapsedRealtime()
         val checkpoint = RecoverableCheckpoint<TranslationEntity>(16) { rows ->
@@ -525,20 +543,27 @@ class ProcessingOrchestrator(
                 val resolvedSrc = ent.detectedLanguage?.takeIf { it != "unknown" && it != "auto" }
                     ?: sourceLangHint.takeIf { it != "auto" && it != "unknown" }
 
+                val route = TranslationRoutingPolicy.planRoute(resolvedSrc, targetLang)
+                val fingerprint = TranslationReusePolicy.fingerprint(job, ent, route)
+                val existing = existingMap[ent.segmentId]
+                if (TranslationReusePolicy.completed(existing, ent, route, fingerprint)) {
+                    reusedCount++
+                    translatedCount++
+                    onSegmentDone?.invoke(translatedCount, translatableCount)
+                    continue
+                }
                 // Hold leases BEFORE translation: user cannot remove a pack
                 // while its ML Kit task is running on another dispatcher.
-                val requiredPacks = com.transvibe.app.translation.TranslationRoutingPolicy
-                    .planRoute(resolvedSrc, targetLang).requiredPacks
+                val requiredPacks = route.requiredPacks
                 for (pack in requiredPacks) {
                     if (leasedPacks.add(pack)) translationPackManager.acquirePackLease(pack)
                 }
-                val existing = existingMap[ent.segmentId]
                 val outcome = pipeline.translateSegment(
                     segmentId = ent.segmentId,
                     originalText = ent.originalText,
                     sourceLang = resolvedSrc,
                     targetLang = targetLang,
-                    existingEnglishIntermediate = existing?.englishIntermediateText
+                    existingEnglishIntermediate = TranslationReusePolicy.intermediate(existing, ent, route, fingerprint)
                 )
 
 
@@ -552,7 +577,8 @@ class ProcessingOrchestrator(
                         translatedText = outcome.finalArabic,
                         stage1Status = outcome.stage1Status.name,
                         stage2Status = outcome.stage2Status.name,
-                        updatedAtMs = System.currentTimeMillis()
+                        updatedAtMs = System.currentTimeMillis(),
+                        inputFingerprint = fingerprint
                     )
                 )
 
@@ -577,7 +603,7 @@ class ProcessingOrchestrator(
             } finally {
                 leasedPacks.forEach { translationPackManager.releasePackLease(it) }
                 Log.i("TransVibeTranslation", "engineCalls=" + pipeline.engineCalls +
-                    " cacheHits=" + pipeline.cacheHits +
+                    " cacheHits=" + pipeline.cacheHits + " persistedReused=" + reusedCount +
                     " elapsedMs=" + (android.os.SystemClock.elapsedRealtime() - translationStartedMs))
             }
         }

@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         BenchmarkRunEntity::class,
         FreezeRecordEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class TransVibeDatabase : RoomDatabase() {
@@ -52,6 +52,13 @@ abstract class TransVibeDatabase : RoomDatabase() {
             }
         }
 
+        // Existing translations remain visible; unknown provenance is never reused.
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `translations` ADD COLUMN `inputFingerprint` TEXT")
+            }
+        }
+
         @Volatile
         private var INSTANCE: TransVibeDatabase? = null
 
@@ -62,7 +69,7 @@ abstract class TransVibeDatabase : RoomDatabase() {
                     TransVibeDatabase::class.java,
                     "transvibe.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }
