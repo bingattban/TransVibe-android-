@@ -75,6 +75,7 @@ class ProcessingOrchestrator(
     },
     private val thermalStatus: () -> Int = { 0 }
 ) {
+    private val operationGate = ProcessingOperationGate()
     private val _progress = MutableStateFlow<ProcessingProgress?>(null)
     val progress: StateFlow<ProcessingProgress?> = _progress.asStateFlow()
 
@@ -86,6 +87,18 @@ class ProcessingOrchestrator(
         sourceLang: String,
         targetLang: String,
         existingJobId: String? = null
+    ): Result<String> = operationGate.run {
+        runJobLocked(mediaUri, mediaTitle, trackIndex, model, sourceLang, targetLang, existingJobId)
+    }
+
+    private suspend fun runJobLocked(
+        mediaUri: Uri,
+        mediaTitle: String,
+        trackIndex: Int,
+        model: ModelDefinition,
+        sourceLang: String,
+        targetLang: String,
+        existingJobId: String?
     ): Result<String> {
         val jobId = existingJobId ?: UUID.randomUUID().toString()
         val startedMs = System.currentTimeMillis()
@@ -380,7 +393,7 @@ class ProcessingOrchestrator(
                 )
                 val translationStart = telemetry.now()
                 val trRes = try {
-                    retranslateCachedTranscript(jobId, sourceLang, targetLang, reuseSaved = true) { completed, total ->
+                    translateCachedTranscriptLocked(jobId, sourceLang, targetLang, reuseSaved = true) { completed, total ->
                     telemetry.sample()
                     _progress.value = ProcessingProgress(
                         jobId, JobState.TRANSLATING, "Translation $completed/$total",
@@ -517,6 +530,17 @@ class ProcessingOrchestrator(
         targetLang: String = "ar",
         reuseSaved: Boolean = false,
         onSegmentDone: ((Int, Int) -> Unit)? = null
+    ): Result<Int> = operationGate.run {
+        translateCachedTranscriptLocked(jobId, sourceLangHint, targetLang, reuseSaved, onSegmentDone)
+    }
+
+    // Called directly from runJobLocked: the outer gate is already held.
+    private suspend fun translateCachedTranscriptLocked(
+        jobId: String,
+        sourceLangHint: String,
+        targetLang: String,
+        reuseSaved: Boolean,
+        onSegmentDone: ((Int, Int) -> Unit)?
     ): Result<Int> {
         val entities = transcriptDao.getSegmentsForJob(jobId)
         if (entities.isEmpty()) {
