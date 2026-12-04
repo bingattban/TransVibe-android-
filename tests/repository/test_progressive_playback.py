@@ -29,7 +29,7 @@ class ProgressivePlaybackContract(unittest.TestCase):
         self.assertIn("live?.takeIf { it.jobId == jobId }", player)
         self.assertIn("viewModel.readProgressivePreview(jobId, requestedRange)", player)
         self.assertIn("loadedCoverage = matchingLive.copy(", player)
-        self.assertIn("loadedCoverage?.canPlay(player.currentPosition)", player)
+        self.assertIn("matchingLive, loadedCoverage, loadedRange, player.currentPosition", player)
         self.assertIn("player.pause()", player)
         self.assertIn("if (!liveMode) editingCue = it", player)
 
