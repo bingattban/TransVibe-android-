@@ -24,10 +24,29 @@ interface JobDao {
     suspend fun deleteJob(jobId: String)
 }
 
+data class LiveTranscriptRow(
+    @androidx.room.Embedded val segment: TranscriptSegmentEntity,
+    val liveTranslation: String?
+)
+
 @Dao
 interface TranscriptDao {
     @Query("SELECT * FROM transcript_segments WHERE jobId = :jobId ORDER BY startUs ASC, segmentOrder ASC")
     suspend fun getSegmentsForJob(jobId: String): List<TranscriptSegmentEntity>
+
+    // Read a single published time range with its translations; avoid full-job joins in the live player.
+    @Query("""
+        SELECT s.*, t.translatedText AS liveTranslation
+        FROM transcript_segments AS s
+        LEFT JOIN translations AS t ON t.segmentId = s.segmentId
+            AND t.jobId = s.jobId AND t.targetLanguage = :targetLang
+        WHERE s.jobId = :jobId AND s.startUs < :readEndUs
+            AND s.endUs > :readStartUs AND s.endUs <= :readEndUs
+        ORDER BY s.startUs, s.endUs, s.sourceIndex, s.segmentOrder
+        LIMIT :maxRows
+    """)
+    suspend fun getLiveRows(jobId: String, targetLang: String, readStartUs: Long,
+                            readEndUs: Long, maxRows: Int): List<LiveTranscriptRow>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSegments(segments: List<TranscriptSegmentEntity>)

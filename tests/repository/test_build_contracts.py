@@ -132,6 +132,7 @@ class Phase00SourceProtection(unittest.TestCase):
         import csv
         expected_modified = {
             'app/src/main/java/com/transvibe/app/subtitles/SrtVttExporter.kt',
+            'app/src/main/java/com/transvibe/app/persistence/Daos.kt',
             'app/src/main/java/com/transvibe/app/persistence/Entities.kt',
             'app/src/main/java/com/transvibe/app/persistence/TransVibeDatabase.kt',
             'app/src/main/java/com/transvibe/app/domain/Models.kt',

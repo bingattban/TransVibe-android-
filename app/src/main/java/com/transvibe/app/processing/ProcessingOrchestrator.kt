@@ -708,6 +708,34 @@ class ProcessingOrchestrator(
         }
     }
 
+    suspend fun loadLiveCues(job: JobEntity, range: LiveSubtitleRange): List<SubtitleCue> {
+        val rows = transcriptDao.getLiveRows(job.jobId, job.targetLanguageSetting,
+            range.readStartUs, range.readEndUs, LiveSubtitleRange.MAX_ROWS + 1)
+        check(rows.size <= LiveSubtitleRange.MAX_ROWS) { "LIVE_SUBTITLE_PAGE_LIMIT" }
+        return withContext(Dispatchers.Default) {
+            val translationById = rows.associate { it.segment.segmentId to it.liveTranslation }
+            val mapped = rows.map { row ->
+                val ent = row.segment
+                TranscriptSegment(
+                    segmentId = ent.segmentId, sourceIndex = ent.sourceIndex,
+                    startUs = ent.startUs, endUs = ent.endUs, text = ent.originalText,
+                    language = ent.detectedLanguage, engineId = ent.engineId, modelId = ent.modelId
+                )
+            }
+            val reconciled = BoundaryReconciler.reconcile(mapped, job.durationUs)
+                .filter { it.endUs > range.startUs && it.startUs < range.endUs }
+                .map { cue ->
+                    cue.copy(translatedText = translationById[cue.sourceSegmentIds.firstOrNull()])
+                }
+            // Fail closed rather than unlock a page with untranslated spoken rows.
+            check(job.targetLanguageSetting != "ar" || reconciled.all { !it.translatedText.isNullOrBlank() }) {
+                "LIVE_SUBTITLE_PAGE_INCOMPLETE"
+            }
+            SubtitleCueValidator.validate(HallucinationDetector.flagSuspicious(reconciled),
+                requireTranslation = job.targetLanguageSetting == "ar")
+        }
+    }
+
     suspend fun loadCuesForJob(jobId: String, targetLang: String = "ar"): List<SubtitleCue> {
         val job = jobDao.getJob(jobId) ?: return emptyList()
         val segs = transcriptDao.getSegmentsForJob(jobId)
