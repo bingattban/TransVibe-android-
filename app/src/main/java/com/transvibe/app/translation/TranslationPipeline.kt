@@ -14,7 +14,8 @@ data class StagedTranslationOutcome(
     val errorMessage: String? = null
 ) {
     val isFullyComplete: Boolean
-        get() = (stage1Status == TranslationStageStatus.COMPLETED || stage1Status == TranslationStageStatus.NOT_REQUIRED) &&
+        get() = errorMessage == null && !finalArabic.isNullOrBlank() &&
+            (stage1Status == TranslationStageStatus.COMPLETED || stage1Status == TranslationStageStatus.NOT_REQUIRED) &&
             (stage2Status == TranslationStageStatus.COMPLETED || stage2Status == TranslationStageStatus.NOT_REQUIRED)
 }
 
@@ -69,7 +70,11 @@ class TranslationPipeline(private val engine: TranslationEngine) {
             val result = withTimeoutOrNull(60_000L) { engine.translate(segmentId, text, source, target) }
                 ?: Result.failure(IllegalStateException("TRANSLATION_TIMEOUT: $source->$target after 60 seconds"))
             val translated = result.getOrNull()
-            if (translated != null && translated.sourceLanguage == source && translated.targetLanguage == target) {
+            if (translated != null) {
+                if (translated.segmentId != segmentId || translated.sourceLanguage != source ||
+                    translated.targetLanguage != target || translated.translatedText.isBlank()) {
+                    return Result.failure(IllegalStateException("TRANSLATION_INVALID_RESULT: $source->$target"))
+                }
                 val output = translated.translatedText
                 if (text.length <= 2048 && output.length <= 2048 && output.isNotBlank()) {
                     memo.getOrCreate(key) { output }
