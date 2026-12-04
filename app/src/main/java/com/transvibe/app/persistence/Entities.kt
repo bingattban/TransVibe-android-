@@ -58,7 +58,8 @@ data class TranslationEntity(
     val translatedText: String?,
     val stage1Status: String,
     val stage2Status: String,
-    val updatedAtMs: Long
+    val updatedAtMs: Long,
+    val inputFingerprint: String? = null
 )
 
 @Entity(tableName = "cue_edits")

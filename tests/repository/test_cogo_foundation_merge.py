@@ -48,6 +48,25 @@ class CoGoFoundationContract(unittest.TestCase):
                 self.assertIn('android:roundIcon="@mipmap/ic_launcher_round"',xml)
                 self.assertIn('android:name=".TransVibeApplication"',xml)
                 continue
+            # Stage 12: reverse only the additive provenance migration, then check the original hash.
+            if rel == 'app/src/main/java/com/transvibe/app/persistence/Entities.kt':
+                source = target.read_text(encoding='utf-8')
+                addition = '    val updatedAtMs: Long,\n    val inputFingerprint: String? = null\n)'
+                self.assertEqual(source.count(addition), 1)
+                restored = source.replace(addition, '    val updatedAtMs: Long\n)', 1)
+                self.assertEqual(hashlib.sha256(restored.encode()).hexdigest(), item['sha256'])
+                continue
+            if rel == 'app/src/main/java/com/transvibe/app/persistence/TransVibeDatabase.kt':
+                source = target.read_text(encoding='utf-8')
+                addition = "        // Existing translations remain visible; unknown provenance is never reused.\n        val MIGRATION_3_4 = object : Migration(3, 4) {\n            override fun migrate(db: SupportSQLiteDatabase) {\n                db.execSQL(\"ALTER TABLE `translations` ADD COLUMN `inputFingerprint` TEXT\")\n            }\n        }\n\n"
+                self.assertEqual(source.count(addition), 1)
+                self.assertIn('version = 4,', source)
+                self.assertIn('.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)', source)
+                restored = source.replace(addition, '', 1).replace('version = 4,', 'version = 3,', 1).replace(
+                    '.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)',
+                    '.addMigrations(MIGRATION_1_2, MIGRATION_2_3)', 1)
+                self.assertEqual(hashlib.sha256(restored.encode()).hexdigest(), item['sha256'])
+                continue
             # Approved UI-only reference migration. Native and database sources
             # retain their original SHA checks below.
             if rel in {
