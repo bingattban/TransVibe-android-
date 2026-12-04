@@ -52,6 +52,10 @@ class TransVibeViewModel(private val container: AppContainer) : ViewModel() {
     // Job-scoped read-only preview: never overwrite another screen's active result.
     val progressivePlayback = container.orchestrator.progressivePlayback
 
+    fun updatePlaybackDemand(jobId: String, positionMs: Long?) {
+        container.orchestrator.updatePlaybackDemand(jobId, positionMs)
+    }
+
     suspend fun readProgressivePreview(
         jobId: String,
         range: com.transvibe.app.processing.LiveSubtitleRange
