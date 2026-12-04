@@ -79,6 +79,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.transvibe.app.domain.SubtitleCue
 import com.transvibe.app.processing.ProgressiveSeekPolicy
+import com.transvibe.app.processing.LiveSubtitleRange
+import com.transvibe.app.processing.findLiveCue
 import com.transvibe.app.presentation.TransVibeViewModel
 import com.transvibe.app.presentation.components.GlassCard
 import com.transvibe.app.presentation.components.ScreenHeroHeader
@@ -104,6 +106,9 @@ fun PlayerPreviewScreen(
     var liveJobMeta by remember(jobId) { mutableStateOf<com.transvibe.app.persistence.JobEntity?>(null) }
     var liveCues by remember(jobId) { mutableStateOf(emptyList<SubtitleCue>()) }
     var loadedCoverage by remember(jobId) { mutableStateOf<com.transvibe.app.processing.ProgressivePlayback?>(null) }
+    var loadedRange by remember(jobId) { mutableStateOf<LiveSubtitleRange?>(null) }
+    var liveReadError by remember(jobId) { mutableStateOf(false) }
+    var retryPage by remember(jobId) { mutableIntStateOf(0) }
     var waitingForSubtitles by remember(jobId) { mutableStateOf(false) }
     var wantsPlayback by remember(jobId) { mutableStateOf(true) }
     var pendingSeekMs by remember(jobId) { mutableStateOf<Long?>(null) }
@@ -127,14 +132,29 @@ fun PlayerPreviewScreen(
     val scheme = MaterialTheme.colorScheme
 
     LaunchedEffect(jobId) { if (!liveMode) viewModel.loadJobCues(jobId) }
-    LaunchedEffect(jobId, matchingLive) {
-        if (liveMode && matchingLive != null) {
-            val snapshot = viewModel.readProgressivePreview(jobId)
-            if (snapshot.first?.jobId == jobId) {
-                liveJobMeta = snapshot.first
-                liveCues = snapshot.second.filter { it.endUs <= matchingLive.readyThroughUs }
-                // Playback may advance only after the corresponding cues were loaded.
-                loadedCoverage = matchingLive
+    val pagePosition = pendingSeekMs?.takeIf { matchingLive?.canPlay(it) == true } ?: currentPosMs
+    val requestedRange = if (liveMode && matchingLive?.hasCues == true)
+        LiveSubtitleRange.forPosition(pagePosition, matchingLive.readyThroughUs) else null
+    // Once the local page is full, further remote coverage updates do not reload it.
+    LaunchedEffect(jobId, requestedRange, matchingLive?.complete, matchingLive?.running, retryPage) {
+        if (liveMode && matchingLive != null && requestedRange != null) {
+            try {
+                val snapshot = viewModel.readProgressivePreview(jobId, requestedRange)
+                if (snapshot.first?.jobId == jobId) {
+                    liveJobMeta = snapshot.first
+                    liveCues = snapshot.second
+                    loadedRange = requestedRange
+                    loadedCoverage = matchingLive.copy(
+                        readyThroughUs = requestedRange.endUs,
+                        complete = matchingLive.complete && requestedRange.endUs >= matchingLive.readyThroughUs
+                    )
+                    liveReadError = false
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                liveReadError = true
+                // Retain the previous valid page; never promote failed coverage.
             }
         }
     }
@@ -143,7 +163,7 @@ fun PlayerPreviewScreen(
     val durationMs = (jobMeta?.durationUs ?: 0L) / 1000L
     fun requestLiveSeek(positionMs: Long) {
         val requested = ProgressiveSeekPolicy.clamp(positionMs, durationMs)
-        if (matchingLive != null && ProgressiveSeekPolicy.canSeek(loadedCoverage, requested)) {
+        if (matchingLive != null && loadedRange?.contains(requested) == true && ProgressiveSeekPolicy.canSeek(loadedCoverage, requested)) {
             pendingSeekMs = null
             player.seekTo(requested)
             waitingForSubtitles = false
@@ -172,20 +192,21 @@ fun PlayerPreviewScreen(
         }
     }
 
-    LaunchedEffect(player, liveMode, matchingLive, loadedCoverage, wantsPlayback, pendingSeekMs, mediaUriString, durationMs) {
+    LaunchedEffect(player, liveMode, matchingLive, loadedCoverage, loadedRange, wantsPlayback, pendingSeekMs, mediaUriString, durationMs) {
         if (!liveMode) return@LaunchedEffect
         while (true) {
             val requested = pendingSeekMs
             if (requested != null) {
                 player.pause()
-                if (matchingLive != null && ProgressiveSeekPolicy.canSeek(loadedCoverage, requested)) {
+                if (matchingLive != null && loadedRange?.contains(requested) == true && ProgressiveSeekPolicy.canSeek(loadedCoverage, requested)) {
                     player.seekTo(requested)
                     pendingSeekMs = null
                     // Re-evaluate the new position on the next controller pass.
                     break
                 }
             } else if (mediaUriString != null && player.mediaItemCount > 0) {
-                val playable = matchingLive != null && loadedCoverage?.canPlay(player.currentPosition) == true
+                val playable = matchingLive != null && loadedRange?.contains(player.currentPosition) == true &&
+                    loadedCoverage?.canPlay(player.currentPosition) == true
                 if (!wantsPlayback) {
                     player.pause()
                     waitingForSubtitles = false
@@ -221,7 +242,8 @@ fun PlayerPreviewScreen(
         }
     }
 
-    val activeCue = currentCues.firstOrNull {
+    val activeCue = if (liveMode) findLiveCue(currentCues, currentPosMs * 1000L)
+    else currentCues.firstOrNull {
         val posUs = currentPosMs * 1000L
         posUs in it.startUs..it.endUs
     }
@@ -321,14 +343,21 @@ fun PlayerPreviewScreen(
             )
             Text(
                 text = (if (isArabic) "الترجمة الجاهزة: " else "Subtitles ready: ") +
-                    SrtVttExporter.formatTimestamp(loadedCoverage?.readyThroughUs ?: 0L, '.'),
+                    SrtVttExporter.formatTimestamp(matchingLive?.readyThroughUs ?: 0L, '.'),
                 style = MaterialTheme.typography.bodySmall
             )
             Text(
                 text = (if (isArabic) "الترجمة المتقدمة على المشاهدة: " else "Subtitle lead: ") +
-                    ProgressiveSeekPolicy.aheadMs(loadedCoverage, currentPosMs) / 1000L + (if (isArabic) " ث" else "s"),
+                    ProgressiveSeekPolicy.aheadMs(matchingLive, currentPosMs) / 1000L + (if (isArabic) " ث" else "s"),
                 style = MaterialTheme.typography.bodySmall
             )
+            if (liveReadError) {
+                Text(if (isArabic) "تعذر تحميل نافذة الترجمة؛ لن يتم تجاوز الجزء المحفوظ." else
+                    "Subtitle window could not load; playback remains limited to the valid page.")
+                TextButton(onClick = { retryPage++ }) {
+                    Text(if (isArabic) "إعادة المحاولة" else "Retry")
+                }
+            }
             if (durationMs > 0L) {
                 Slider(
                     value = (sliderPositionMs ?: (pendingSeekMs ?: currentPosMs).toFloat())
@@ -398,7 +427,9 @@ fun PlayerPreviewScreen(
         // Studio Workspace Tabs
         ScrollablePillTabs(
             tabs = listOf(
-                "0" to (if (isArabic) "جميع الترجمات" else "All Subtitles"),
+                "0" to (if (liveMode) {
+                    if (isArabic) "ترجمات المقطع الحالي" else "Nearby Subtitles"
+                } else if (isArabic) "جميع الترجمات" else "All Subtitles"),
                 "1" to (if (isArabic) "مظهر الترجمة" else "Subtitle Style")
             ),
             selected = activeTab.toString(),

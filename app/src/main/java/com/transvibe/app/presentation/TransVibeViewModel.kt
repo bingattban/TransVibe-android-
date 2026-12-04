@@ -52,10 +52,13 @@ class TransVibeViewModel(private val container: AppContainer) : ViewModel() {
     // Job-scoped read-only preview: never overwrite another screen's active result.
     val progressivePlayback = container.orchestrator.progressivePlayback
 
-    suspend fun readProgressivePreview(jobId: String): Pair<JobEntity?, List<SubtitleCue>> {
+    suspend fun readProgressivePreview(
+        jobId: String,
+        range: com.transvibe.app.processing.LiveSubtitleRange
+    ): Pair<JobEntity?, List<SubtitleCue>> {
         val job = container.database.jobDao().getJob(jobId)
         val cues = if (job == null) emptyList() else
-            container.orchestrator.loadCuesForJob(jobId, job.targetLanguageSetting)
+            container.orchestrator.loadLiveCues(job, range)
         return job to cues
     }
 

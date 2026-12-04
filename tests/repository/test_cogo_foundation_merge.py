@@ -49,6 +49,14 @@ class CoGoFoundationContract(unittest.TestCase):
                 self.assertIn('android:name=".TransVibeApplication"',xml)
                 continue
             # Stage 12: reverse only the additive provenance migration, then check the original hash.
+            if rel == 'app/src/main/java/com/transvibe/app/persistence/Daos.kt':
+                source = target.read_text(encoding='utf-8')
+                additions = ["    // Read a single published time range with its translations; avoid full-job joins in the live player.\n    @Query(\"\"\"\n        SELECT s.*, t.translatedText AS liveTranslation\n        FROM transcript_segments AS s\n        LEFT JOIN translations AS t ON t.segmentId = s.segmentId\n            AND t.jobId = s.jobId AND t.targetLanguage = :targetLang\n        WHERE s.jobId = :jobId AND s.startUs < :readEndUs\n            AND s.endUs > :readStartUs AND s.endUs <= :readEndUs\n        ORDER BY s.startUs, s.endUs, s.sourceIndex, s.segmentOrder\n        LIMIT :maxRows\n    \"\"\")\n    suspend fun getLiveRows(jobId: String, targetLang: String, readStartUs: Long,\n                            readEndUs: Long, maxRows: Int): List<LiveTranscriptRow>\n\n", "data class LiveTranscriptRow(\n    @androidx.room.Embedded val segment: TranscriptSegmentEntity,\n    val liveTranslation: String?\n)\n\n"]
+                for addition in additions:
+                    self.assertEqual(source.count(addition), 1)
+                    source = source.replace(addition, '', 1)
+                self.assertEqual(hashlib.sha256(source.encode()).hexdigest(), item['sha256'])
+                continue
             if rel == 'app/src/main/java/com/transvibe/app/persistence/Entities.kt':
                 source = target.read_text(encoding='utf-8')
                 addition = '    val updatedAtMs: Long,\n    val inputFingerprint: String? = null\n)'
@@ -213,7 +221,7 @@ class CoGoFoundationContract(unittest.TestCase):
                 self.assertEqual(original.count(export_new), 1)
                 original = original.replace(export_new, export_old, 1)
                 # Progressive preview adds a job-scoped reader, without replacing existing results.
-                live_preview = "    // Job-scoped read-only preview: never overwrite another screen's active result.\n    val progressivePlayback = container.orchestrator.progressivePlayback\n\n    suspend fun readProgressivePreview(jobId: String): Pair<JobEntity?, List<SubtitleCue>> {\n        val job = container.database.jobDao().getJob(jobId)\n        val cues = if (job == null) emptyList() else\n            container.orchestrator.loadCuesForJob(jobId, job.targetLanguageSetting)\n        return job to cues\n    }\n\n"
+                live_preview = "    // Job-scoped read-only preview: never overwrite another screen's active result.\n    val progressivePlayback = container.orchestrator.progressivePlayback\n\n    suspend fun readProgressivePreview(\n        jobId: String,\n        range: com.transvibe.app.processing.LiveSubtitleRange\n    ): Pair<JobEntity?, List<SubtitleCue>> {\n        val job = container.database.jobDao().getJob(jobId)\n        val cues = if (job == null) emptyList() else\n            container.orchestrator.loadLiveCues(job, range)\n        return job to cues\n    }\n\n"
                 self.assertEqual(original.count(live_preview), 1)
                 original = original.replace(live_preview, '', 1)
                 vad_controls = re.compile(r'    // BEGIN auxiliary Silero VAD controls\n.*?    // END auxiliary Silero VAD controls\n\n', re.S)
