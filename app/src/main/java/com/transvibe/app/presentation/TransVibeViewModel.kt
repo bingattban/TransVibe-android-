@@ -325,10 +325,20 @@ class TransVibeViewModel(private val container: AppContainer) : ViewModel() {
 
     fun exportSubtitles(uri: Uri, asVtt: Boolean, bilingual: Boolean) {
         viewModelScope.launch {
-            val content = if (asVtt) {
-                container.subtitleExporter.exporter.formatVtt(_activeCues.value, bilingual)
-            } else {
-                container.subtitleExporter.exporter.formatSrt(_activeCues.value, bilingual)
+            val snapshot = _activeCues.value
+            val content = try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    if (asVtt) {
+                        container.subtitleExporter.exporter.formatVtt(snapshot, bilingual)
+                    } else {
+                        container.subtitleExporter.exporter.formatSrt(snapshot, bilingual)
+                    }
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (err: IllegalArgumentException) {
+                _recoveryError.value = err.message ?: "Subtitle export failed"
+                return@launch
             }
             container.subtitleExporter.exporter.exportToSaf(uri, content).onFailure { err ->
                 _recoveryError.value = err.message

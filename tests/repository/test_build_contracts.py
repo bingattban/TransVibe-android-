@@ -26,11 +26,12 @@ class BuildContracts(unittest.TestCase):
         self.assertNotIn('SrtVibeExporter(app)', app)
 
     def test_escaped_newlines_and_whitespace_regex_are_valid_source(self):
-        exporter = source('app/src/main/java/com/transvibe/app/subtitles/SrtVttExporter.kt')
+        # Stage 14 moved actual serialization into the pure formatter.
+        exporter = source('app/src/main/java/com/transvibe/app/subtitles/SubtitleFileFormatter.kt')
         detector = source('app/src/main/java/com/transvibe/app/subtitles/HallucinationDetector.kt')
         translation = source('app/src/main/java/com/transvibe/app/translation/MlKitTranslationEngine.kt')
         self.assertIn("append('\\n')", exporter)
-        self.assertIn('StringBuilder("WEBVTT\\n\\n")', exporter)
+        self.assertIn('append("WEBVTT\\n\\n")', exporter)
         for content in (detector, translation):
             self.assertIn('"\\\\s+".toRegex()', content)
         self.assertNotIn('"\\s+".toRegex()', detector)
@@ -130,6 +131,7 @@ class Phase00SourceProtection(unittest.TestCase):
         # Unrelated app code/data must remain byte-identical.
         import csv
         expected_modified = {
+            'app/src/main/java/com/transvibe/app/subtitles/SrtVttExporter.kt',
             'app/src/main/java/com/transvibe/app/persistence/Entities.kt',
             'app/src/main/java/com/transvibe/app/persistence/TransVibeDatabase.kt',
             'app/src/main/java/com/transvibe/app/domain/Models.kt',
