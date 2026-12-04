@@ -1,0 +1,35 @@
+name: Temporary verified Sherpa AAR import
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened]
+
+permissions:
+  contents: read
+
+jobs:
+  vendor-sherpa:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'deps/vendor-sherpa-1.13.5' && github.event.pull_request.draft == true
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Verify exact official AAR before adding it to the branch
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git ls-remote origin refs/heads/deps/vendor-sherpa-1.13.5 | cut -f1)" = "$EXPECTED_HEAD"
+          python3 tools/provision_sherpa_runtime.py
+          test "$(sha256sum app/libs/sherpa-onnx-1.13.5.aar | cut -d' ' -f1)" = 6419cd8bc983e0c4fab06067f0fe0313fdc0f7103818ac1e7a08d50787b7a82b
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- app/libs/sherpa-onnx-1.13.5.aar
+          git diff --cached --stat
+          git commit -m "deps: vendor verified official Sherpa ONNX 1.13.5 AAR"
+          git push origin HEAD:refs/heads/deps/vendor-sherpa-1.13.5
