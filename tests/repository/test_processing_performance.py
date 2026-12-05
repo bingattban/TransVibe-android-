@@ -18,6 +18,15 @@ class ProcessingPerformanceContract(unittest.TestCase):
         self.assertLess(src.index("modelLifecycle.releaseLease(model.modelId)"),
                         src.index("telemetry.summary(outcome)"))
 
+    def test_verified_range_measurement_only_counts_committed_callbacks(self):
+        src = (ROOT / "processing/ProcessingOrchestrator.kt").read_text()
+        metrics = (ROOT / "diagnostics/ProcessingPerformance.kt").read_text()
+        self.assertIn("telemetry.measure(PerformanceStage.VERIFIED_RANGES)", src)
+        callback = src.index("loop.run(handoff.job")
+        self.assertGreater(src.index("telemetry.recordCommittedRange(", callback), callback)
+        for key in ("verifiedRangeWallMs", "priorityRanges", "gapRanges", "committedRangeUs"):
+            self.assertIn(key, metrics)
+
     def test_metrics_use_bounded_sampling_and_full_job_only_rtf(self):
         src = (ROOT / "diagnostics/ProcessingPerformance.kt").read_text()
         self.assertIn("5_000L", src)

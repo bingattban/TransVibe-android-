@@ -2,7 +2,7 @@ package com.transvibe.app.diagnostics
 
 import java.util.Locale
 
-internal enum class PerformanceStage { INSPECT, MODEL_OPEN, STREAM, ASR, TRANSLATE }
+internal enum class PerformanceStage { INSPECT, MODEL_OPEN, STREAM, ASR, TRANSLATE, VERIFIED_RANGES }
 internal enum class PerformanceOutcome { COMPLETED, FAILED, CANCELLED }
 
 /** Attempt-local telemetry; no audio, filenames, paths or transcript text.
@@ -25,6 +25,16 @@ internal class ProcessingPerformance(
     private var pcmRemaining = 0
     private var attempts = 0
     private var firstPlayableMs: Long? = null
+    private var priorityRanges = 0L
+    private var gapRanges = 0L
+    private var committedRangeUs = 0L
+
+    @Synchronized
+    fun recordCommittedRange(priority: Boolean, durationUs: Long) {
+        require(durationUs > 0L)
+        if (priority) priorityRanges++ else gapRanges++
+        committedRangeUs += durationUs
+    }
 
     fun now(): Long = clockMs()
 
@@ -85,6 +95,8 @@ internal class ProcessingPerformance(
             " asrAttempts=$attempts translationWallMs=${duration(PerformanceStage.TRANSLATE)}" +
             " sampledPssMaxKb=${sampledPss ?: "NA"} sampledThermalMax=${sampledThermal ?: "NA"} samples=$samples" +
             " pcmPeakBytes=$pcmPeak pcmRemainingBytes=$pcmRemaining fullJobRtf=$rtf" +
-            " firstPlayableMs=" + (firstPlayableMs?.toString() ?: "NA")
+            " firstPlayableMs=" + (firstPlayableMs?.toString() ?: "NA") +
+            " verifiedRangeWallMs=${duration(PerformanceStage.VERIFIED_RANGES)}" +
+            " priorityRanges=$priorityRanges gapRanges=$gapRanges committedRangeUs=$committedRangeUs"
     }
 }
