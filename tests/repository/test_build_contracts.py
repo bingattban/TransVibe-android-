@@ -139,6 +139,8 @@ class Phase00SourceProtection(unittest.TestCase):
             'app/src/main/java/com/transvibe/app/models/ModelCatalog.kt',
             'app/src/main/java/com/transvibe/app/asr/ModelProfiles.kt',
             'app/src/main/java/com/transvibe/app/asr/AsrRouter.kt',
+            # Whisper timing bounds: preserve actual decoded input interval.
+            'app/src/main/java/com/transvibe/app/asr/WhisperEngine.kt',
             # Stage 07: persistent native sessions; all other original sources remain guarded.
             'app/src/main/java/com/transvibe/app/nativebridge/SherpaNativeBridge.kt',
             'app/src/main/java/com/transvibe/app/asr/MoonshineArabicEngine.kt',
