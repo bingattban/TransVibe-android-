@@ -19,6 +19,7 @@ import kotlinx.coroutines.ensureActive
  */
 internal class VerifiedRangeWorkLoop(
     private val receipts: suspend () -> List<VerifiedSubtitleRangeEntity>,
+    private val boundJob: JobEntity? = null,
     private val execute: suspend (MediaTimeRange) -> Int
 ) {
     suspend fun run(
@@ -27,6 +28,7 @@ internal class VerifiedRangeWorkLoop(
         recovery: RangeRecoverySnapshot? = null,
         onCommitted: suspend (RangeWork, SubtitleIntervalCoverage) -> Unit
     ): SubtitleIntervalCoverage {
+        require(boundJob == null || boundJob == job) { "RANGE_EXECUTOR_JOB_MISMATCH" }
         val prefix = requireNotNull(job.liveReadyThroughUs) { "RANGE_HANDOFF_PREFIX_MISSING" }
         require(job.durationUs > 0L && prefix in 0L..job.durationUs)
         require(job.lastCheckpointUs <= prefix) { "RANGE_HANDOFF_UNVERIFIED_TAIL" }
@@ -68,7 +70,7 @@ internal class VerifiedRangeWorkLoop(
         fun withExecutor(job: JobEntity, profile: ModelProfile, uri: Uri,
                          decoder: MediaCodecAudioDecoder, executor: VerifiedRangeExecutor,
                          dao: TranscriptDao): VerifiedRangeWorkLoop =
-            VerifiedRangeWorkLoop({ dao.getVerifiedRanges(job.jobId) }) { range ->
+            VerifiedRangeWorkLoop({ dao.getVerifiedRanges(job.jobId) }, boundJob = job) { range ->
                 val pcm = VerifiedRangePcmReader.read(decoder, uri, job.selectedAudioTrackIndex, range)
                 val index = AsrRecoveryPolicy.nextSourceIndex(dao.maxSavedSourceIndex(job.jobId))
                 executor.execute(job, profile, pcm, index)
