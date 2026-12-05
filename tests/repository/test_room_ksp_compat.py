@@ -41,10 +41,10 @@ class RoomKspCompatibilityContract(unittest.TestCase):
         self.assertEqual('2.3.14', self.catalog['versions']['ksp'])
 
     def test_database_identity_and_migrations_are_unchanged(self):
-        self.assertRegex(self.database, r'\bversion\s*=\s*5\b')
+        self.assertRegex(self.database, r'\bversion\s*=\s*6\b')
         self.assertIn('"transvibe.db"', self.database)
         for fragment in ('MIGRATION_1_2', 'MIGRATION_2_3',
-                         'MIGRATION_3_4', 'MIGRATION_4_5', '.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)'):
+                         'MIGRATION_3_4', 'MIGRATION_4_5', 'MIGRATION_5_6', '.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)'):
             self.assertIn(fragment, self.database)
         self.assertNotIn('fallbackToDestructiveMigration', self.database)
 

@@ -14,9 +14,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TranslationEntity::class,
         CueEditEntity::class,
         BenchmarkRunEntity::class,
-        FreezeRecordEntity::class
+        FreezeRecordEntity::class,
+        VerifiedSubtitleRangeEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 abstract class TransVibeDatabase : RoomDatabase() {
@@ -66,6 +67,13 @@ abstract class TransVibeDatabase : RoomDatabase() {
             }
         }
 
+        // Independent receipts start empty; never infer them from legacy jobs.
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `verified_subtitle_ranges` (`jobId` TEXT NOT NULL, `startUs` INTEGER NOT NULL, `endUs` INTEGER NOT NULL, `targetLanguage` TEXT NOT NULL, `cueCount` INTEGER NOT NULL, PRIMARY KEY(`jobId`, `startUs`, `endUs`), FOREIGN KEY(`jobId`) REFERENCES `jobs`(`jobId`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: TransVibeDatabase? = null
 
@@ -76,7 +84,7 @@ abstract class TransVibeDatabase : RoomDatabase() {
                     TransVibeDatabase::class.java,
                     "transvibe.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                     .also { INSTANCE = it }
             }

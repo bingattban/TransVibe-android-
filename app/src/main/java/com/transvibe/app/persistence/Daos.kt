@@ -71,6 +71,36 @@ interface TranscriptDao {
         }
     }
 
+    @Query("SELECT * FROM jobs WHERE jobId = :jobId LIMIT 1")
+    suspend fun getRangeJob(jobId: String): JobEntity?
+
+    @Query("SELECT * FROM verified_subtitle_ranges WHERE jobId = :jobId ORDER BY startUs")
+    suspend fun getVerifiedRanges(jobId: String): List<VerifiedSubtitleRangeEntity>
+
+    @Query("SELECT COUNT(*) FROM verified_subtitle_ranges WHERE jobId = :jobId AND startUs < :endUs AND endUs > :startUs")
+    suspend fun countOverlappingVerifiedRanges(jobId: String, startUs: Long, endUs: Long): Int
+
+    @Query("SELECT COUNT(*) FROM transcript_segments WHERE jobId = :jobId AND startUs < :endUs AND endUs > :startUs")
+    suspend fun countOverlappingRangeSegments(jobId: String, startUs: Long, endUs: Long): Int
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertVerifiedRange(receipt: VerifiedSubtitleRangeEntity)
+
+    // Only a future range executor may call this after verifying all audio was processed.
+    // Do not update the sequential ASR checkpoint or live prefix from a distant range.
+    @androidx.room.Transaction
+    suspend fun commitVerifiedRange(jobId: String, startUs: Long, endUs: Long, processedThroughUs: Long,
+                                    segments: List<TranscriptSegmentEntity>, translations: List<TranslationEntity>) {
+        val job = checkNotNull(getRangeJob(jobId)) { "RANGE_JOB_NOT_FOUND" }
+        val receipt = com.transvibe.app.processing.RangeCommitPolicy.validate(
+            job, startUs, endUs, processedThroughUs, segments, translations)
+        check(countOverlappingVerifiedRanges(jobId, startUs, endUs) == 0) { "RANGE_ALREADY_COMMITTED" }
+        check(countOverlappingRangeSegments(jobId, startUs, endUs) == 0) { "RANGE_TRANSCRIPT_OVERLAP" }
+        if (segments.isNotEmpty()) insertNewAsrSegments(segments)
+        if (translations.isNotEmpty()) upsertTranslations(translations)
+        insertVerifiedRange(receipt)
+    }
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSegments(segments: List<TranscriptSegmentEntity>)
 
