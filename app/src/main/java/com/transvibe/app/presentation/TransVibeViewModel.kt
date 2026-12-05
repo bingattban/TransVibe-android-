@@ -229,7 +229,11 @@ class TransVibeViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun refreshTranslationPacks() {
-        viewModelScope.launch { container.translationPackManager.refreshInventory() }
+        viewModelScope.launch {
+            if (!container.translationPackManager.refreshInventory()) {
+                _recoveryError.value = "TRANSLATION_PACK_INVENTORY_UNAVAILABLE"
+            }
+        }
     }
 
     fun downloadTranslationPack(code: String) {
