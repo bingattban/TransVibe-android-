@@ -148,8 +148,13 @@ class TranslationPackManager(private val context: Context) {
             Result.success(Unit)
         } catch (ce: CancellationException) {
             // The remote Task may still finish; do not report a cancelled wait as a download failure.
-            if (_packs.value.any { it.code == code && it.state == PackTransferState.DOWNLOADING }) {
-                markState(code, PackTransferState.PENDING_NETWORK, null)
+            _packs.update { previous ->
+                previous.map {
+                    if (it.code == code && it.state == PackTransferState.DOWNLOADING) {
+                        it.copy(state = if (it.offlineReady) PackTransferState.INSTALLED
+                            else PackTransferState.NOT_INSTALLED, lastError = null)
+                    } else it
+                }
             }
             throw ce
         } catch (t: Exception) {
