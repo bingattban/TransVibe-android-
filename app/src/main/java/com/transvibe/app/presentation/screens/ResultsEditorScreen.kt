@@ -61,6 +61,7 @@ import com.transvibe.app.presentation.components.ScreenHeroHeader
 import com.transvibe.app.presentation.components.SecondaryActionButton
 import com.transvibe.app.presentation.theme.LocalStatusColors
 import com.transvibe.app.subtitles.SrtVttExporter
+import com.transvibe.app.subtitles.SubtitleExportFileName
 
 @Composable
 fun ResultsEditorScreen(
@@ -73,14 +74,21 @@ fun ResultsEditorScreen(
     LaunchedEffect(jobId) { viewModel.loadJobCues(jobId) }
     val cues by viewModel.activeCues.collectAsState()
     val jobMeta by viewModel.activeJobEntity.collectAsState()
+    val exportMedia = jobMeta?.takeIf { it.jobId == jobId }
+    val activeJobId by viewModel.activeJobId.collectAsState()
+    val canExport = exportMedia != null && activeJobId == jobId && cues.isNotEmpty()
     var bilingualExport by remember { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
 
     val srtLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-subrip")) { uri ->
-        if (uri != null) viewModel.exportSubtitles(uri, asVtt = false, bilingual = bilingualExport)
+        if (uri != null && viewModel.activeJobId.value == jobId && viewModel.activeJobEntity.value?.jobId == jobId) {
+            viewModel.exportSubtitles(uri, asVtt = false, bilingual = bilingualExport)
+        }
     }
     val vttLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/vtt")) { uri ->
-        if (uri != null) viewModel.exportSubtitles(uri, asVtt = true, bilingual = bilingualExport)
+        if (uri != null && viewModel.activeJobId.value == jobId && viewModel.activeJobEntity.value?.jobId == jobId) {
+            viewModel.exportSubtitles(uri, asVtt = true, bilingual = bilingualExport)
+        }
     }
 
     LazyColumn(
@@ -224,13 +232,23 @@ fun ResultsEditorScreen(
                     ) {
                         SecondaryActionButton(
                             text = "SRT",
-                            onClick = { srtLauncher.launch("transvibe.srt") },
+                            onClick = {
+                                exportMedia?.takeIf { canExport }?.let {
+                                    srtLauncher.launch(SubtitleExportFileName.fromMediaTitle(it.mediaTitle, asVtt = false))
+                                }
+                            },
+                            enabled = canExport,
                             icon = Icons.Rounded.SaveAlt,
                             modifier = Modifier.weight(1f)
                         )
                         SecondaryActionButton(
                             text = "VTT",
-                            onClick = { vttLauncher.launch("transvibe.vtt") },
+                            onClick = {
+                                exportMedia?.takeIf { canExport }?.let {
+                                    vttLauncher.launch(SubtitleExportFileName.fromMediaTitle(it.mediaTitle, asVtt = true))
+                                }
+                            },
+                            enabled = canExport,
                             icon = Icons.Rounded.SaveAlt,
                             modifier = Modifier.weight(1f)
                         )
