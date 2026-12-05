@@ -58,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.transvibe.app.domain.JobState
 import com.transvibe.app.domain.ProcessingProgress
+import com.transvibe.app.translation.TranslationPackPreflight
 import com.transvibe.app.presentation.TransVibeViewModel
 import com.transvibe.app.presentation.components.GlassCard
 import com.transvibe.app.presentation.components.PrimaryActionButton
@@ -100,9 +101,10 @@ fun ProcessingScreen(
     }
     val progressTimestamp = remember(progress) { SystemClock.elapsedRealtime() }
     val p = progress
-    val noTranscript = p?.state == JobState.FAILED && listOf(
-        "AUDIO_NO_PCM", "VAD_NO_SPEECH", "ASR_NO_TRANSCRIPT"
-    ).any { p.warningMessage?.contains(it) == true }
+    val noTranscript = p?.state == JobState.FAILED && (
+        p.stageLabel == TranslationPackPreflight.FAILED_STAGE || listOf(
+            "AUDIO_NO_PCM", "VAD_NO_SPEECH", "ASR_NO_TRANSCRIPT"
+        ).any { p.warningMessage?.contains(it) == true })
 
     val isActive = p != null && p.state !in setOf(
         JobState.COMPLETED,
@@ -384,6 +386,8 @@ private fun PipelineTimelineCard(progress: ProcessingProgress?, isArabic: Boolea
                 val visual = when {
                     progress == null -> if (index == 0) StageVisualState.ACTIVE else StageVisualState.PENDING
                     progress.state == JobState.COMPLETED -> StageVisualState.COMPLETED
+                    progress.stageLabel == TranslationPackPreflight.FAILED_STAGE ->
+                        if (index == 0) StageVisualState.COMPLETED else StageVisualState.PENDING
                     (progress.state == JobState.FAILED || progress.state == JobState.INTERRUPTED_RECOVERABLE) && index == activeIndex -> StageVisualState.FAILED
                     index < activeIndex -> StageVisualState.COMPLETED
                     index == activeIndex -> StageVisualState.ACTIVE
@@ -508,7 +512,11 @@ private fun ProcessingErrorBanner(
     isArabic: Boolean
 ) {
     val semantic = LocalStatusColors.current
-    val warning = if (isArabic && progress.warningMessage?.contains("TRANSLATION_PACK_MISSING") == true) {
+    val warning = if (progress.stageLabel == TranslationPackPreflight.FAILED_STAGE) {
+        val detail = progress.warningMessage.orEmpty()
+        if (isArabic) "توقف التطبيق قبل التفريغ الصوتي لتجنب الانتظار دون حزمة ترجمة جاهزة. تحقق من حزم الترجمة واللغة المحددة ثم أعد المحاولة. ($detail)"
+        else "Stopped before speech recognition. Check offline translation packs and selected language, then retry. ($detail)"
+    } else if (isArabic && progress.warningMessage?.contains("TRANSLATION_PACK_MISSING") == true) {
         val pair = Regex("TRANSLATION_PACK_MISSING:\\s*([a-z]+->[a-z]+)")
             .find(progress.warningMessage.orEmpty())?.groupValues?.get(1).orEmpty()
         "حزمة الترجمة غير مثبتة ($pair). حمّل الحزمة المطلوبة من حزم الترجمة، ثم أعد ترجمة النص المحفوظ. إذا كانت لغة الفيديو معروفة، حددها بدل الكشف التلقائي عند بدء مهمة جديدة."
