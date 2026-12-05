@@ -131,6 +131,7 @@ class ProcessingOrchestrator(
         val resourcePlan = ProcessingResourcePolicy.plan(configuredProfile, model.highMemoryPolicy, device)
         // Keep model quality, version and stored baseline unchanged; cap only job-local threads.
         val profile = configuredProfile.copy(defaultThreads = resourcePlan.threads)
+        val thermalPacer = AdaptiveThermalPacer()
         Log.i("TransVibeResources", "model=" + model.modelId +
             " cores=" + device.availableProcessors + " threads=" + resourcePlan.threads +
             " availableRamMb=" + device.availableRamMb + " thermal=" + device.thermalStatus +
@@ -436,7 +437,7 @@ class ProcessingOrchestrator(
                                     "finite=${levels.valid} sourceLang=$sourceLang"
                             )
                             check(levels.valid) { "ASR_INVALID_PCM: decoded audio contains non-finite samples" }
-                            val cooling = ProcessingResourcePolicy.cooldownMillis(thermalStatus())
+                            val cooling = thermalPacer.nextDelayMillis(resourceSnapshot().copy(thermalStatus = thermalStatus()))
                             if (cooling > 0L) delay(cooling)
                             asrCalls.incrementAndGet()
                             telemetry.sample()
@@ -539,7 +540,7 @@ class ProcessingOrchestrator(
                                 totalAudioMs, System.currentTimeMillis() - startedMs,
                                 asrEngine.engineId, model.modelId)
                             telemetry.sample()
-                            val cooling = ProcessingResourcePolicy.cooldownMillis(thermalStatus())
+                            val cooling = thermalPacer.nextDelayMillis(resourceSnapshot().copy(thermalStatus = thermalStatus()))
                             if (cooling > 0L) delay(cooling)
                         }
                     }
