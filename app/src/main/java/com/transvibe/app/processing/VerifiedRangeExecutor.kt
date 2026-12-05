@@ -1,6 +1,7 @@
 package com.transvibe.app.processing
 
 import com.transvibe.app.domain.AsrEngine
+import com.transvibe.app.diagnostics.ProcessingPerformance
 import com.transvibe.app.domain.AudioSegment
 import com.transvibe.app.domain.ModelProfile
 import com.transvibe.app.domain.VadEngine
@@ -26,6 +27,7 @@ internal class VerifiedRangeExecutor(
     private val pipeline: TranslationPipeline,
     private val acquirePack: suspend (String) -> Unit,
     private val nowMs: () -> Long,
+    private val telemetry: ProcessingPerformance? = null,
     private val commit: suspend (JobEntity, MediaTimeRange, List<TranscriptSegmentEntity>, List<TranslationEntity>) -> Unit
 ) {
     suspend fun execute(job: JobEntity, profile: ModelProfile, pcm: VerifiedRangePcm,
@@ -64,8 +66,13 @@ internal class VerifiedRangeExecutor(
                 require(index < Int.MAX_VALUE && endUs > startUs)
                 val audio = AudioSegment(index, startUs, endUs,
                     pcmSamples = pcm.samples16k.copyOfRange(offset, end), vadConfidence = region.confidence)
-                val result = try { asr.transcribe(audio, job.sourceLanguageSetting).getOrThrow() }
-                             finally { audio.close() }
+                val result = try {
+                    val transcribe: suspend () -> com.transvibe.app.domain.AsrResult = {
+                        asr.transcribe(audio, job.sourceLanguageSetting).getOrThrow()
+                    }
+                    if (telemetry == null) transcribe()
+                    else telemetry.measureAsrInput(audio.pcmSamples.size, independent = true, block = transcribe)
+                } finally { audio.close() }
                 require(result.engineId == job.actualEngineId && result.modelId == job.actualModelId)
                 val words = result.segments.filter { it.text.isNotBlank() }
                 require(words.isNotEmpty()) { "RANGE_ASR_EMPTY" }
@@ -111,8 +118,8 @@ internal class VerifiedRangeExecutor(
         /** The real Room transaction is the sole persistence path; no progress watermark is updated. */
         fun withDao(asr: AsrEngine, vad: VadEngine, pipeline: TranslationPipeline,
                     acquirePack: suspend (String) -> Unit, nowMs: () -> Long,
-                    dao: TranscriptDao): VerifiedRangeExecutor =
-            VerifiedRangeExecutor(asr, vad, pipeline, acquirePack, nowMs) { job, range, segments, translations ->
+                    dao: TranscriptDao, telemetry: ProcessingPerformance? = null): VerifiedRangeExecutor =
+            VerifiedRangeExecutor(asr, vad, pipeline, acquirePack, nowMs, telemetry) { job, range, segments, translations ->
                 dao.commitVerifiedRange(job.jobId, range.startUs, range.endUs, range.endUs, segments, translations)
             }
     }

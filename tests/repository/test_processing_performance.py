@@ -27,6 +27,18 @@ class ProcessingPerformanceContract(unittest.TestCase):
         for key in ("verifiedRangeWallMs", "priorityRanges", "gapRanges", "committedRangeUs"):
             self.assertIn(key, metrics)
 
+    def test_both_asr_paths_report_numeric_input_cost(self):
+        src = (ROOT / "processing/ProcessingOrchestrator.kt").read_text()
+        executor = (ROOT / "processing/VerifiedRangeExecutor.kt").read_text()
+        metrics = (ROOT / "diagnostics/ProcessingPerformance.kt").read_text()
+        self.assertIn("telemetry.measureAsrInput(seg.pcmSamples.size, independent = false)", src)
+        self.assertIn("transcriptDao, telemetry)", src)
+        self.assertIn("telemetry.measureAsrInput(audio.pcmSamples.size, independent = true", executor)
+        self.assertIn("samples16k < 64_000", metrics)
+        for key in ("asrInputCalls", "asrInputSamples", "asrShortCalls", "asrShortWallMs",
+                    "rangeAsrCalls", "rangeAsrWallMs", "asrFailedInputCalls", "asrMaxInputWallMs"):
+            self.assertIn(key, metrics)
+
     def test_metrics_use_bounded_sampling_and_full_job_only_rtf(self):
         src = (ROOT / "diagnostics/ProcessingPerformance.kt").read_text()
         self.assertIn("5_000L", src)

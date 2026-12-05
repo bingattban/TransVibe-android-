@@ -119,6 +119,46 @@ class ProcessingPerformanceTest {
         }
     }
 
+    @Test fun combinedAsrInputsMeasureShortCallsAndIndependentRanges() = runTest {
+        var now = 0L
+        val m = ProcessingPerformance({ now }, { null }, { null })
+        m.measureAsrInput(16_000, independent = false) { now += 500L }
+        m.measureAsrInput(64_000, independent = true) { now += 200L }
+        m.measureAsrInput(32_000, independent = true) { now += 300L }
+        val summary = m.summary(PerformanceOutcome.COMPLETED)
+        assertTrue(summary.contains("asrInputCalls=3 asrInputSamples=112000 asrInputWallMs=1000"))
+        assertTrue(summary.contains("asrShortCalls=2 asrShortWallMs=800"))
+        assertTrue(summary.contains("rangeAsrCalls=2 rangeAsrWallMs=500"))
+        assertTrue(summary.contains("asrFailedInputCalls=0 asrMaxInputWallMs=500"))
+    }
+
+    @Test fun failedAndCancelledInputsAreMeasuredWithoutSwallowingErrors() = runTest {
+        var now = 0L
+        val m = ProcessingPerformance({ now }, { null }, { null })
+        try {
+            m.measureAsrInput(32_000, independent = false) {
+                now += 200L
+                throw IllegalStateException("failed")
+            }
+        } catch (_: IllegalStateException) {}
+        try {
+            m.measureAsrInput(80_000, independent = true) {
+                now += 400L
+                throw CancellationException("cancelled")
+            }
+        } catch (_: CancellationException) {}
+        val summary = m.summary(PerformanceOutcome.CANCELLED)
+        assertTrue(summary.contains("asrInputCalls=2 asrInputSamples=112000 asrInputWallMs=600"))
+        assertTrue(summary.contains("asrShortCalls=1 asrShortWallMs=200"))
+        assertTrue(summary.contains("rangeAsrCalls=1 rangeAsrWallMs=400"))
+        assertTrue(summary.contains("asrFailedInputCalls=2 asrMaxInputWallMs=400"))
+    }
+
+    @Test fun noInputsAreExplicitlyCountedAsZero() {
+        val m = ProcessingPerformance({ 0L }, { null }, { null })
+        assertTrue(m.summary(PerformanceOutcome.FAILED).contains("asrInputCalls=0 asrInputSamples=0 asrInputWallMs=0"))
+    }
+
     @Test fun pcmHighWaterAndRemainingAreReportedSeparately() {
         val metric = ProcessingPerformance({ 0L }, { null }, { null })
         metric.recordPcm(1000, 0)

@@ -28,12 +28,50 @@ internal class ProcessingPerformance(
     private var priorityRanges = 0L
     private var gapRanges = 0L
     private var committedRangeUs = 0L
+    private var inputCalls = 0L
+    private var inputSamples = 0L
+    private var inputWallMs = 0L
+    private var shortCalls = 0L
+    private var shortWallMs = 0L
+    private var rangeAsrCalls = 0L
+    private var rangeAsrWallMs = 0L
+    private var failedInputCalls = 0L
+    private var maxInputWallMs = 0L
 
     @Synchronized
     fun recordCommittedRange(priority: Boolean, durationUs: Long) {
         require(durationUs > 0L)
         if (priority) priorityRanges++ else gapRanges++
         committedRangeUs += durationUs
+    }
+
+    /** Numeric call statistics for both ASR paths, including interrupted calls.
+     * A normal return is not proof of nonempty or correct recognized text. */
+    suspend fun <T> measureAsrInput(samples16k: Int, independent: Boolean, block: suspend () -> T): T {
+        val start = now()
+        var returned = false
+        try {
+            return block().also { returned = true }
+        } finally {
+            recordAsrInput(samples16k, independent, returned, (now() - start).coerceAtLeast(0L))
+        }
+    }
+
+    @Synchronized
+    private fun recordAsrInput(samples16k: Int, independent: Boolean, returned: Boolean, elapsed: Long) {
+        inputCalls++
+        inputSamples += samples16k.coerceAtLeast(0).toLong()
+        inputWallMs += elapsed
+        maxInputWallMs = maxOf(maxInputWallMs, elapsed)
+        if (samples16k < 64_000) {
+            shortCalls++
+            shortWallMs += elapsed
+        }
+        if (independent) {
+            rangeAsrCalls++
+            rangeAsrWallMs += elapsed
+        }
+        if (!returned) failedInputCalls++
     }
 
     fun now(): Long = clockMs()
@@ -97,6 +135,10 @@ internal class ProcessingPerformance(
             " pcmPeakBytes=$pcmPeak pcmRemainingBytes=$pcmRemaining fullJobRtf=$rtf" +
             " firstPlayableMs=" + (firstPlayableMs?.toString() ?: "NA") +
             " verifiedRangeWallMs=${duration(PerformanceStage.VERIFIED_RANGES)}" +
-            " priorityRanges=$priorityRanges gapRanges=$gapRanges committedRangeUs=$committedRangeUs"
+            " priorityRanges=$priorityRanges gapRanges=$gapRanges committedRangeUs=$committedRangeUs" +
+            " asrInputCalls=$inputCalls asrInputSamples=$inputSamples asrInputWallMs=$inputWallMs" +
+            " asrShortCalls=$shortCalls asrShortWallMs=$shortWallMs" +
+            " rangeAsrCalls=$rangeAsrCalls rangeAsrWallMs=$rangeAsrWallMs" +
+            " asrFailedInputCalls=$failedInputCalls asrMaxInputWallMs=$maxInputWallMs"
     }
 }

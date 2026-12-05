@@ -458,7 +458,9 @@ class ProcessingOrchestrator(
                             asrCalls.incrementAndGet()
                             telemetry.sample()
                             val res = telemetry.measure(PerformanceStage.ASR) {
-                                asrEngine.transcribe(seg, sourceLang).getOrThrow()
+                                telemetry.measureAsrInput(seg.pcmSamples.size, independent = false) {
+                                    asrEngine.transcribe(seg, sourceLang).getOrThrow()
+                                }
                             }
                             telemetry.sample()
                             val recognized = res.segments.filter { it.text.isNotBlank() }
@@ -543,7 +545,7 @@ class ProcessingOrchestrator(
                     val executor = VerifiedRangeExecutor.withDao(asrEngine, vadEngine, rangeSession.pipeline,
                         { language -> if (rangeSession.leasedPacks.add(language)) {
                             translationPackManager.acquirePackLease(language)
-                        } }, { System.currentTimeMillis() }, transcriptDao)
+                        } }, { System.currentTimeMillis() }, transcriptDao, telemetry)
                     val loop = VerifiedRangeWorkLoop.withExecutor(handoff.job, profile, mediaUri,
                         rangeDecoder, executor, transcriptDao)
                     val full = telemetry.measure(PerformanceStage.VERIFIED_RANGES) {
