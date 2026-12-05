@@ -530,8 +530,11 @@ class ProcessingOrchestrator(
                         } }, { System.currentTimeMillis() }, transcriptDao)
                     val loop = VerifiedRangeWorkLoop.withExecutor(handoff.job, profile, mediaUri,
                         rangeDecoder, executor, transcriptDao)
-                    val full = withContext(Dispatchers.Default) {
+                    val full = telemetry.measure(PerformanceStage.VERIFIED_RANGES) {
+                        withContext(Dispatchers.Default) {
                         loop.run(handoff.job, { playbackDemand.get() }, handoff) { work, coverage ->
+                            telemetry.recordCommittedRange(work.kind == RangeWorkKind.PRIORITY,
+                                work.range.endUs - work.range.startUs)
                             val previous = checkNotNull(_progressivePlayback.value)
                             _progressivePlayback.value = previous.withVerifiedCoverage(coverage, false)
                             _progress.value = ProcessingProgress(jobId, JobState.RECOGNIZING,
@@ -543,6 +546,7 @@ class ProcessingOrchestrator(
                             val cooling = thermalPacer.nextDelayMillis(resourceSnapshot().copy(thermalStatus = thermalStatus()))
                             if (cooling > 0L) delay(cooling)
                         }
+                    }
                     }
                     check(full.isComplete(inspection.durationUs)) { "RANGE_COVERAGE_INCOMPLETE" }
                 } finally {

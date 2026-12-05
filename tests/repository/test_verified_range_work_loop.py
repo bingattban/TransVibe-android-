@@ -16,6 +16,8 @@ class VerifiedRangeWorkLoopContracts(unittest.TestCase):
         self.assertLess(s.index("RANGE_RECEIPT_MISMATCH"), s.index("coverage = coverage.add(work.range)"))
         self.assertLess(s.index("coverage = coverage.add(work.range)"), s.index("onCommitted(work, coverage)"))
         self.assertIn("coverage.isComplete(job.durationUs)", s)
+        self.assertLess(s.index("RANGE_EXECUTOR_JOB_MISMATCH"), s.index("val saved = receipts()"))
+        self.assertIn("boundJob = job", s)
 
     def test_no_implicit_production_switch_or_checkpoint_mutation(self):
         s = (ROOT / "processing/VerifiedRangeWorkLoop.kt").read_text()
