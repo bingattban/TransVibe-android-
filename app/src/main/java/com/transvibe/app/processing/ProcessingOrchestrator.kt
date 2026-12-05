@@ -268,6 +268,7 @@ class ProcessingOrchestrator(
                     var windowCount = 0
                     var windowStartUs = resumeFromUs
                     var chunkIdx = firstSourceIndex
+                    var lastPriorityPlan: RangeWork? = null
 
                     decoder.streamDecodedPcm(mediaUri, trackIndex, resumeFromUs).collect { frame ->
                         if (frame.pcm16.isNotEmpty()) decodedFrames.incrementAndGet()
@@ -310,6 +311,17 @@ class ProcessingOrchestrator(
                                 windowLimit = PlaybackDemandPolicy.windowSamples(
                                     baseLimit, _progressivePlayback.value, playbackDemand.get()
                                 )
+                                // Shadow planning: do not reorder decoding or commit a coverage
+                                // interval before the separate range-persistence gate exists.
+                                val candidate = PriorityRangeScheduler.previewPriority(
+                                    inspection.durationUs, _progressivePlayback.value, playbackDemand.get()
+                                )
+                                if (candidate != lastPriorityPlan) {
+                                    if (candidate != null) Log.d("TransVibePriority",
+                                        "rangePlanOnly=true durationUs=" +
+                                            (candidate.range.endUs - candidate.range.startUs))
+                                    lastPriorityPlan = candidate
+                                }
                             }
                         }
                     }
