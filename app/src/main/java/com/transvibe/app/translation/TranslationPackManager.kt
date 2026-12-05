@@ -179,6 +179,7 @@ class TranslationPackManager(private val context: Context) {
 
     fun retryPending() {
         scope.launch {
+            if (!refreshInventory()) return@launch
             val pending = _packs.value.filter {
                 it.state == PackTransferState.PENDING_NETWORK || it.state == PackTransferState.FAILED
             }
