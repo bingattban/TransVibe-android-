@@ -170,6 +170,8 @@ class Phase00SourceProtection(unittest.TestCase):
             'app/src/main/java/com/transvibe/app/media/AudioResampler.kt',
             'app/src/main/java/com/transvibe/app/media/SileroVadEngine.kt',
             # On-device Whisper Tiny 41s/41s translation-stall regression.
+            # PR #54: bounded inventory reads and cancellation-safe offline packs.
+            'app/src/main/java/com/transvibe/app/translation/TranslationPackManager.kt',
             'app/src/main/java/com/transvibe/app/translation/TranslationPipeline.kt',
             'app/src/main/java/com/transvibe/app/translation/MlKitTranslationEngine.kt',
             'app/src/main/java/com/transvibe/app/processing/ProcessingOrchestrator.kt',
