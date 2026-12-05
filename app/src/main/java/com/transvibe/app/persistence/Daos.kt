@@ -17,6 +17,10 @@ interface JobDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertJob(job: JobEntity)
 
+    // Updating an existing range job must not trigger REPLACE's foreign-key cascade.
+    @androidx.room.Update
+    suspend fun updateRangeJob(job: JobEntity): Int
+
     @Query("UPDATE jobs SET state = :state, lastCheckpointUs = :checkpointUs, updatedAtMs = :updatedAtMs WHERE jobId = :jobId")
     suspend fun updateProgress(jobId: String, state: String, checkpointUs: Long, updatedAtMs: Long)
 
@@ -107,6 +111,22 @@ interface TranscriptDao {
         if (segments.isNotEmpty()) insertNewAsrSegments(segments)
         if (translations.isNotEmpty()) upsertTranslations(translations)
         insertVerifiedRange(receipt)
+    }
+
+    @Query("UPDATE jobs SET state = 'COMPLETED', lastCheckpointUs = durationUs, liveReadyThroughUs = durationUs, updatedAtMs = :updatedAtMs WHERE jobId = :jobId")
+    suspend fun promoteCompleteRangeJob(jobId: String, updatedAtMs: Long): Int
+
+    @Query("DELETE FROM verified_subtitle_ranges WHERE jobId = :jobId")
+    suspend fun removePromotedRangeReceipts(jobId: String)
+
+    // Promote only after every gap and translation has been verified in the same transaction.
+    @androidx.room.Transaction
+    suspend fun finishVerifiedRangeJob(jobId: String, updatedAtMs: Long) {
+        val snapshot = readRangeRecoverySnapshot(jobId)
+        check(com.transvibe.app.processing.VerifiedRangeRecovery.restore(snapshot.job, snapshot)
+            .isComplete(snapshot.job.durationUs)) { "RANGE_FINAL_COVERAGE_INCOMPLETE" }
+        check(promoteCompleteRangeJob(jobId, updatedAtMs) == 1) { "RANGE_JOB_NOT_FOUND" }
+        removePromotedRangeReceipts(jobId)
     }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

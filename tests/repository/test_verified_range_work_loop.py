@@ -22,7 +22,8 @@ class VerifiedRangeWorkLoopContracts(unittest.TestCase):
         for token in ("saveLiveCoverage(", "advanceAsrCheckpoint(", "JobState.COMPLETED", "_progressivePlayback"):
             self.assertNotIn(token, s)
         orchestrator = (ROOT / "processing/ProcessingOrchestrator.kt").read_text()
-        self.assertNotIn("VerifiedRangeWorkLoop", orchestrator)
+        self.assertIn("VerifiedRangeWorkLoop.withExecutor(", orchestrator)
+        self.assertLess(orchestrator.index("producer.join()"), orchestrator.index("VerifiedRangeWorkLoop.withExecutor("))
 
 if __name__ == "__main__":
     unittest.main()

@@ -21,6 +21,7 @@ import com.transvibe.app.domain.TranscriptSegment
 import com.transvibe.app.domain.TranslationEngine
 import com.transvibe.app.domain.VadEngine
 import com.transvibe.app.media.AudioResampler
+import com.transvibe.app.media.MediaCodecAudioDecoder
 import com.transvibe.app.media.PcmSignalMetrics
 import com.transvibe.app.media.BoundaryReconciler
 import com.transvibe.app.media.Timebase
@@ -151,6 +152,7 @@ class ProcessingOrchestrator(
 
             val existing = jobDao.getJob(jobId)
             telemetry.setInput(inspection.durationUs / 1000L, existing != null)
+            var rangeRecovery: RangeRecoverySnapshot? = null
             val resumeFromUs = if (existing != null) {
                 val snap = SessionSnapshot(
                     jobId = existing.jobId,
@@ -188,22 +190,22 @@ class ProcessingOrchestrator(
                     )
                     return Result.failure(IllegalStateException(message))
                 }
-                // REPLACE on the legacy sequential path would cascade-delete range receipts.
-                // Until the range-mode handoff is wired, refuse rather than duplicate or erase data.
+                // Never REPLACE a job with independent receipts. Require the same input and target.
                 if (transcriptDao.getVerifiedRanges(jobId).isNotEmpty()) {
-                    val message = "RANGE_RESUME_REQUIRED: Saved independent ranges were kept."
-                    _progress.value = ProcessingProgress(
-                        jobId, JobState.FAILED, "Range recovery required", 0L,
-                        inspection.durationUs / 1000L, System.currentTimeMillis(),
-                        asrEngine.engineId, model.modelId, warningMessage = message
-                    )
-                    return Result.failure(IllegalStateException(message))
+                    check(decoder is MediaCodecAudioDecoder && existing.targetLanguageSetting == targetLang &&
+                        existing.durationUs == inspection.durationUs && existing.actualEngineId == asrEngine.engineId) {
+                        "RANGE_RESUME_REQUIRED: Saved independent ranges were kept."
+                    }
+                    val snapshot = transcriptDao.readRangeRecoverySnapshot(jobId)
+                    VerifiedRangeRecovery.restore(existing, snapshot)
+                    rangeRecovery = snapshot
                 }
                 // A persisted time checkpoint alone cannot prove that any ASR
                 // words survived; otherwise a retry jumps to the end again.
                 val hasSavedTranscript = validResume && transcriptDao.getSegmentsForJob(jobId)
                     .any { it.originalText.isNotBlank() }
-                if (hasSavedTranscript) AsrRecoveryPolicy.resumeCheckpoint(existing.lastCheckpointUs, inspection.durationUs) else 0L
+                if (rangeRecovery != null) existing.lastCheckpointUs
+                else if (hasSavedTranscript) AsrRecoveryPolicy.resumeCheckpoint(existing.lastCheckpointUs, inspection.durationUs) else 0L
             } else 0L
 
             // Compatibility was checked above. Only the independently saved watermark
@@ -215,7 +217,7 @@ class ProcessingOrchestrator(
             } else null
             val firstSourceIndex = AsrRecoveryPolicy.nextSourceIndex(transcriptDao.maxSavedSourceIndex(jobId))
             val now = System.currentTimeMillis()
-            jobDao.upsertJob(
+            if (rangeRecovery == null) jobDao.upsertJob(
                 JobEntity(
                     jobId = jobId,
                     mediaUriString = mediaUri.toString(),
@@ -239,7 +241,13 @@ class ProcessingOrchestrator(
                     updatedAtMs = now,
                     liveReadyThroughUs = recoveredLive?.readyThroughUs
                 )
-            )
+            ) else {
+                val old = checkNotNull(existing)
+                check(jobDao.updateRangeJob(old.copy(mediaUriString = mediaUri.toString(),
+                    mediaTitle = mediaTitle, state = JobState.DECODING.name,
+                    updatedAtMs = now, errorCode = null, errorMessage = null)) == 1)
+                rangeRecovery = transcriptDao.readRangeRecoverySnapshot(jobId)
+            }
 
             telemetry.measure(PerformanceStage.MODEL_OPEN) {
                 asrEngine.open(model, installedPath, profile)
@@ -254,6 +262,12 @@ class ProcessingOrchestrator(
             // before or after the old ASR checkpoint, so do not extend its live
             // watermark until the ordinary final translation validation succeeds.
             _progressivePlayback.value = if (existing == null) ProgressivePlayback(jobId) else recoveredLive
+            var rangeHandoff = rangeRecovery
+            rangeRecovery?.let { snapshot ->
+                val restored = VerifiedRangeRecovery.restore(snapshot.job, snapshot)
+                _progressivePlayback.value = checkNotNull(recoveredLive)
+                    .withVerifiedCoverage(restored, snapshot.segments.isNotEmpty())
+            }
             var progressiveAvailable = existing == null
             val progressiveSession = TranslationBatchSession()
             val totalAudioMs = inspection.durationUs / 1000L
@@ -270,6 +284,7 @@ class ProcessingOrchestrator(
             val admissionStats = SpeechAdmissionStats()
             val streamingStarted = telemetry.now()
 
+            if (rangeRecovery == null) {
             try {
                 coroutineScope {
                 val producer = launch(Dispatchers.IO) {
@@ -376,6 +391,25 @@ class ProcessingOrchestrator(
                                 _progressivePlayback.value = next
                             }
                             windowHasCues = false
+                            // The consumer owns the last committed window; producer may only
+                            // hold uncommitted PCM. Validate the complete snapshot before handoff.
+                            val candidate = if (progressiveAvailable && decoder is MediaCodecAudioDecoder)
+                                PriorityRangeScheduler.previewPriority(inspection.durationUs,
+                                    _progressivePlayback.value, playbackDemand.get()) else null
+                            if (candidate != null) {
+                                val snapshot = transcriptDao.readRangeRecoverySnapshot(jobId)
+                                val valid = try {
+                                    VerifiedRangeRecovery.restore(snapshot.job, snapshot)
+                                    snapshot.receipts.isEmpty()
+                                } catch (_: IllegalArgumentException) {
+                                    false
+                                }
+                                if (valid) {
+                                    rangeHandoff = snapshot
+                                    producer.cancel()
+                                    break
+                                }
+                            }
                             continue
                         }
                         val seg = (item as ProgressiveWindowItem.Speech).segment
@@ -475,6 +509,45 @@ class ProcessingOrchestrator(
                 Log.i("TransVibeResources", "peakPcmBytes=" + pcmBudget.peakBytes +
                     " remainingPcmBytes=" + pcmBudget.activeBytes)
             }
+            } else {
+                channel.cancel()
+            }
+
+            // All producer/consumer work has joined and queued PCM is released.
+            // Borrow the existing engines exclusively; the saved prefix stays fixed
+            // in Room while the independently committed receipts grow.
+            val handoff = rangeHandoff
+            if (handoff != null) {
+                check(pcmBudget.activeBytes == 0) { "RANGE_HANDOFF_PCM_LEAK" }
+                val rangeDecoder = decoder as? MediaCodecAudioDecoder
+                    ?: error("RANGE_DECODER_UNSUPPORTED")
+                val rangeSession = TranslationBatchSession()
+                try {
+                    val executor = VerifiedRangeExecutor.withDao(asrEngine, vadEngine, rangeSession.pipeline,
+                        { language -> if (rangeSession.leasedPacks.add(language)) {
+                            translationPackManager.acquirePackLease(language)
+                        } }, { System.currentTimeMillis() }, transcriptDao)
+                    val loop = VerifiedRangeWorkLoop.withExecutor(handoff.job, profile, mediaUri,
+                        rangeDecoder, executor, transcriptDao)
+                    val full = withContext(Dispatchers.Default) {
+                        loop.run(handoff.job, { playbackDemand.get() }, handoff) { work, coverage ->
+                            val previous = checkNotNull(_progressivePlayback.value)
+                            _progressivePlayback.value = previous.withVerifiedCoverage(coverage, false)
+                            _progress.value = ProcessingProgress(jobId, JobState.RECOGNIZING,
+                                if (work.kind == RangeWorkKind.PRIORITY) "Priority range" else "Fill gaps",
+                                coverage.ranges.sumOf { it.endUs - it.startUs } / 1000L,
+                                totalAudioMs, System.currentTimeMillis() - startedMs,
+                                asrEngine.engineId, model.modelId)
+                            telemetry.sample()
+                            val cooling = ProcessingResourcePolicy.cooldownMillis(thermalStatus())
+                            if (cooling > 0L) delay(cooling)
+                        }
+                    }
+                    check(full.isComplete(inspection.durationUs)) { "RANGE_COVERAGE_INCOMPLETE" }
+                } finally {
+                    releaseProgressiveSession(rangeSession)
+                }
+            }
 
             // Do not enter TRANSLATING or mark COMPLETED without an actual
             // transcript. 41/41s measures processed audio, NOT recognized words.
@@ -521,7 +594,8 @@ class ProcessingOrchestrator(
                 }
                 if (trRes.isFailure) {
                     val error = trRes.exceptionOrNull() ?: IllegalStateException("Translation stage failed")
-                    jobDao.updateProgress(jobId, JobState.FAILED.name, inspection.durationUs, System.currentTimeMillis())
+                    jobDao.updateProgress(jobId, JobState.FAILED.name,
+                        handoff?.job?.lastCheckpointUs ?: inspection.durationUs, System.currentTimeMillis())
                     _progress.value = ProcessingProgress(
                         jobId, JobState.FAILED, "Translation failed",
                         totalAudioMs, totalAudioMs, System.currentTimeMillis() - startedMs,
@@ -532,10 +606,14 @@ class ProcessingOrchestrator(
                 }
             }
 
-            if (_progressivePlayback.value != null) {
-                check(jobDao.saveLiveCoverage(jobId, inspection.durationUs) == 1) { "LIVE_JOB_NOT_FOUND" }
+            if (handoff != null) {
+                transcriptDao.finishVerifiedRangeJob(jobId, System.currentTimeMillis())
+            } else {
+                if (_progressivePlayback.value != null) {
+                    check(jobDao.saveLiveCoverage(jobId, inspection.durationUs) == 1) { "LIVE_JOB_NOT_FOUND" }
+                }
+                jobDao.updateProgress(jobId, JobState.COMPLETED.name, inspection.durationUs, System.currentTimeMillis())
             }
-            jobDao.updateProgress(jobId, JobState.COMPLETED.name, inspection.durationUs, System.currentTimeMillis())
             _progress.value = ProcessingProgress(
                 jobId, JobState.COMPLETED, "Completed",
                 totalAudioMs, totalAudioMs, System.currentTimeMillis() - startedMs,

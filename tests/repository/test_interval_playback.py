@@ -19,10 +19,11 @@ class IntervalPlaybackContracts(unittest.TestCase):
         self.assertIn("LiveSubtitleRange.forCoverage(pagePosition, matchingLive)", player)
         self.assertIn("verifiedIntervals = emptyList()", player)
 
-    def test_production_handoff_remains_disabled(self):
+    def test_production_handoff_publishes_only_committed_coverage(self):
         orchestrator = (ROOT / "processing/ProcessingOrchestrator.kt").read_text()
-        self.assertNotIn("withVerifiedCoverage(", orchestrator)
-        self.assertNotIn("VerifiedRangeWorkLoop", orchestrator)
+        self.assertIn("loop.run(handoff.job", orchestrator)
+        self.assertIn("previous.withVerifiedCoverage(coverage, false)", orchestrator)
+        self.assertLess(orchestrator.index("producer.join()"), orchestrator.index("VerifiedRangeWorkLoop.withExecutor("))
         self.assertIn("decoder.streamDecodedPcm(mediaUri, trackIndex, resumeFromUs)", orchestrator)
 
 if __name__ == "__main__":
