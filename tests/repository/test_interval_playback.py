@@ -16,7 +16,10 @@ class IntervalPlaybackContracts(unittest.TestCase):
         self.assertIn("maxOf(span.startUs, start - CONTEXT_US)", page)
         self.assertIn("published.coversRange(range.readStartUs, range.readEndUs)", seek)
         self.assertIn("coverage?.readySpanAt(positionMs)?.endUs", seek)
-        self.assertIn("LiveSubtitleRange.forCoverage(pagePosition, matchingLive)", player)
+        self.assertIn("LivePageRetentionPolicy.select(pagePosition, matchingLive,", player)
+        retention = (ROOT / "processing/LivePageRetentionPolicy.kt").read_text()
+        self.assertIn("LiveSubtitleRange.forCoverage(positionMs, published)", retention)
+        self.assertIn("ProgressiveSeekPolicy.canUsePage(published, loaded, page, positionMs)", retention)
         self.assertIn("verifiedIntervals = emptyList()", player)
 
     def test_production_handoff_publishes_only_committed_coverage(self):
