@@ -37,6 +37,7 @@ import com.transvibe.app.subtitles.HallucinationDetector
 import com.transvibe.app.subtitles.SubtitleCueValidator
 import com.transvibe.app.translation.TranslationPackManager
 import com.transvibe.app.translation.TranslationPipeline
+import com.transvibe.app.translation.TranslationPackPreflight
 import com.transvibe.app.translation.TranslationReusePolicy
 import com.transvibe.app.translation.TranslationRoutingPolicy
 import com.transvibe.app.translation.MlKitTranslationEngine
@@ -248,6 +249,21 @@ class ProcessingOrchestrator(
                     mediaTitle = mediaTitle, state = JobState.DECODING.name,
                     updatedAtMs = now, errorCode = null, errorMessage = null)) == 1)
                 rangeRecovery = transcriptDao.readRangeRecoverySnapshot(jobId)
+            }
+
+            // Fresh, explicitly selected language only. Do not guess an auto-language
+            // or prevent recovery/retranslation of saved transcripts.
+            if (existing == null) {
+                val preflight = TranslationPackPreflight.check(sourceLang, targetLang,
+                    translationEngine::isPackInstalled)
+                preflight.exceptionOrNull()?.let { error ->
+                    jobDao.updateProgress(jobId, JobState.FAILED.name, 0L, System.currentTimeMillis())
+                    _progress.value = ProcessingProgress(jobId, JobState.FAILED,
+                        TranslationPackPreflight.FAILED_STAGE, 0L, inspection.durationUs / 1000L,
+                        System.currentTimeMillis() - startedMs, asrEngine.engineId, model.modelId,
+                        warningMessage = error.message)
+                    return Result.failure(error)
+                }
             }
 
             telemetry.measure(PerformanceStage.MODEL_OPEN) {
