@@ -16,6 +16,7 @@ object BoundaryReconciler {
             .sortedWith(compareBy<TranscriptSegment> { it.startUs }.thenBy { it.endUs })
 
         val cues = mutableListOf<SubtitleCue>()
+        var previousSegment: TranscriptSegment? = null
         for ((idx, seg) in sorted.withIndex()) {
             var startUs = Timebase.clampToDuration(seg.startUs, totalDurationUs)
             val endUs = Timebase.clampToDuration(seg.endUs, totalDurationUs)
@@ -23,9 +24,16 @@ object BoundaryReconciler {
 
             val prev = cues.lastOrNull()
             if (prev != null && startUs < prev.endUs) {
-                // Only deduplicate if text is identical AND within overlap boundary window (<= 1500ms)
                 val overlapUs = prev.endUs - startUs
-                if (overlapUs <= 1_500_000L && prev.originalText.trim() == seg.text.trim()) {
+                val previous = previousSegment
+                if (previous != null && BoundaryDuplicatePolicy.isDuplicate(previous, seg, overlapUs)) {
+                    // Retain the first cue ID/text/translation source, but recover its
+                    // otherwise lost tail only until the next distinct cue starts.
+                    val nextStart = sorted.getOrNull(idx + 1)?.let {
+                        Timebase.clampToDuration(it.startUs, totalDurationUs)
+                    } ?: totalDurationUs
+                    val safeEnd = maxOf(prev.endUs, minOf(endUs, nextStart))
+                    cues[cues.lastIndex] = prev.copy(endUs = safeEnd)
                     continue
                 }
                 startUs = prev.endUs
@@ -44,6 +52,7 @@ object BoundaryReconciler {
                     engineId = seg.engineId
                 )
             )
+            previousSegment = seg
         }
         return cues
     }
