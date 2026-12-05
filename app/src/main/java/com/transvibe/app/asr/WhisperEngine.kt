@@ -81,14 +81,14 @@ class WhisperEngine : AsrEngine {
                 beamSize = profile.beamSize
             )
             val elapsedMs = System.currentTimeMillis() - startMs
-            val mapped = rawSegments.mapIndexed { idx, seg ->
-                val absStartUs = segment.startUs + (seg.startMs * 1000L)
-                val absEndUs = (segment.startUs + (seg.endMs * 1000L)).coerceAtMost(segment.endUs)
+            val mapped = rawSegments.mapIndexedNotNull { idx, seg ->
+                val bounds = WhisperTimestampBounds.clip(segment.startUs, segment.endUs, seg.startMs, seg.endMs)
+                    ?: return@mapIndexedNotNull null
                 TranscriptSegment(
                     segmentId = "seg_${segment.index}_$idx",
                     sourceIndex = segment.index,
-                    startUs = absStartUs,
-                    endUs = absEndUs.coerceAtLeast(absStartUs + 1000L),
+                    startUs = bounds.first,
+                    endUs = bounds.second,
                     text = seg.text.trim(),
                     language = seg.detectedLanguage,
                     confidence = null,
