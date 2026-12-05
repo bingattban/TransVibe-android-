@@ -9,12 +9,14 @@ import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.common.model.RemoteModelManager
 import com.google.mlkit.nl.translate.TranslateLanguage
 import com.google.mlkit.nl.translate.TranslateRemoteModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -78,42 +80,44 @@ class TranslationPackManager(private val context: Context) {
         }
     }
 
-    suspend fun refreshInventory() = withContext(Dispatchers.IO) {
-        val downloadedCodes = try {
+    suspend fun refreshInventory(): Boolean = withContext(Dispatchers.IO) {
+        val downloadedCodes = readOfflinePackInventory {
             RemoteModelManager.getInstance()
                 .getDownloadedModels(TranslateRemoteModel::class.java)
                 .await()
                 .map { it.language }
                 .toSet()
-        } catch (_: Throwable) {
-            emptySet()
-        }
-        val prevMap = _packs.value.associateBy { it.code }
-        _packs.value = supportedPacks.map { (code, nameEn, nameAr) ->
-            val mlCode = MlKitTranslationEngine.mapCode(code)
-            val isInstalled = mlCode != null && downloadedCodes.contains(mlCode)
-            val prev = prevMap[code]
-            val state = when {
-                isInstalled -> PackTransferState.INSTALLED
-                prev?.state == PackTransferState.DOWNLOADING -> PackTransferState.DOWNLOADING
-                prev?.state == PackTransferState.PENDING_NETWORK -> PackTransferState.PENDING_NETWORK
-                else -> PackTransferState.NOT_INSTALLED
+        } ?: return@withContext false // Unknown inventory must never become an empty inventory.
+        _packs.update { previous ->
+            val prevMap = previous.associateBy { it.code }
+            supportedPacks.map { (code, nameEn, nameAr) ->
+                val mlCode = MlKitTranslationEngine.mapCode(code)
+                val isInstalled = mlCode != null && downloadedCodes.contains(mlCode)
+                val prev = prevMap[code]
+                val state = when {
+                    isInstalled -> PackTransferState.INSTALLED
+                    prev?.state == PackTransferState.DOWNLOADING -> PackTransferState.DOWNLOADING
+                    prev?.state == PackTransferState.PENDING_NETWORK -> PackTransferState.PENDING_NETWORK
+                    prev?.state == PackTransferState.FAILED -> PackTransferState.FAILED
+                    else -> PackTransferState.NOT_INSTALLED
+                }
+                TranslationPackInfo(
+                    code = code,
+                    nameEn = nameEn,
+                    nameAr = nameAr,
+                    isCore = (code == "en" || code == "ar"),
+                    state = state,
+                    offlineReady = isInstalled,
+                    lastError = if (isInstalled) null else prev?.lastError
+                )
             }
-            TranslationPackInfo(
-                code = code,
-                nameEn = nameEn,
-                nameAr = nameAr,
-                isCore = (code == "en" || code == "ar"),
-                state = state,
-                offlineReady = isInstalled,
-                lastError = if (isInstalled) null else prev?.lastError
-            )
         }
+        true
     }
 
     fun ensureCoreEnArOnFirstLaunch() {
         scope.launch {
-            refreshInventory()
+            if (!refreshInventory()) return@launch
             val missingCore = _packs.value.filter { it.isCore && !it.offlineReady }.map { it.code }
             if (missingCore.isEmpty()) return@launch
             if (isNetworkAvailable()) {
@@ -139,9 +143,16 @@ class TranslationPackManager(private val context: Context) {
             RemoteModelManager.getInstance()
                 .download(model, DownloadConditions.Builder().build())
                 .await()
+            markState(code, PackTransferState.INSTALLED, null, offlineReady = true)
             refreshInventory()
             Result.success(Unit)
-        } catch (t: Throwable) {
+        } catch (ce: CancellationException) {
+            // The remote Task may still finish; do not report a cancelled wait as a download failure.
+            if (_packs.value.any { it.code == code && it.state == PackTransferState.DOWNLOADING }) {
+                markState(code, PackTransferState.PENDING_NETWORK, null)
+            }
+            throw ce
+        } catch (t: Exception) {
             markState(code, PackTransferState.FAILED, t.message)
             Result.failure(t)
         }
@@ -156,9 +167,12 @@ class TranslationPackManager(private val context: Context) {
         return@withContext try {
             val model = TranslateRemoteModel.Builder(mlCode).build()
             RemoteModelManager.getInstance().deleteDownloadedModel(model).await()
+            markState(code, PackTransferState.NOT_INSTALLED, null, offlineReady = false)
             refreshInventory()
             Result.success(Unit)
-        } catch (t: Throwable) {
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Exception) {
             Result.failure(t)
         }
     }
@@ -191,9 +205,12 @@ class TranslationPackManager(private val context: Context) {
         })
     }
 
-    private fun markState(code: String, state: PackTransferState, error: String?) {
-        _packs.value = _packs.value.map {
-            if (it.code == code) it.copy(state = state, lastError = error) else it
+    private fun markState(code: String, state: PackTransferState, error: String?, offlineReady: Boolean? = null) {
+        _packs.update { previous ->
+            previous.map {
+                if (it.code == code) it.copy(state = state, lastError = error,
+                    offlineReady = offlineReady ?: it.offlineReady) else it
+            }
         }
     }
 }
