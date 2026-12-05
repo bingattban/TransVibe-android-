@@ -236,6 +236,13 @@ class CoGoFoundationContract(unittest.TestCase):
                 for symbol in ('nativeInit', 'nativeTranscribe', 'nativeFree', 'nativeCancel'):
                     self.assertIn(symbol,source)
                 continue
+            if rel == 'app/src/main/java/com/transvibe/app/translation/TranslationPackManager.kt':
+                # PR #54: exact reviewed inventory/cancellation implementation.
+                # Keep the original manifest unchanged and pin only this modified file.
+                self.assertEqual(item['sha256'], '95fd7d5dcc34fa5114b9e742a544e7566968375d724bd69774e443045b07837b')
+                self.assertEqual(hashlib.sha256(target.read_bytes()).hexdigest(),
+                                 '39f41f47fef86f799463a38feba9c67bd4bb3e1eec1cb69f3b2173e2cc2394f5')
+                continue
             if rel == 'app/src/main/java/com/transvibe/app/presentation/TransVibeViewModel.kt':
                 # Approved CI Kotlin fix only: restore the observed persisted
                 # benchmark freeze state flow. Removing the exact insertion
@@ -270,6 +277,11 @@ class CoGoFoundationContract(unittest.TestCase):
                 vad_controls = re.compile(r'    // BEGIN auxiliary Silero VAD controls\n.*?    // END auxiliary Silero VAD controls\n\n', re.S)
                 self.assertEqual(len(vad_controls.findall(original)), 1)
                 original = vad_controls.sub('', original, count=1)
+                # PR #54: reverse only the inventory-unavailable error propagation.
+                inventory_new = "viewModelScope.launch {\n            if (!container.translationPackManager.refreshInventory()) {\n                _recoveryError.value = \"TRANSLATION_PACK_INVENTORY_UNAVAILABLE\"\n            }\n        }"
+                inventory_old = "viewModelScope.launch { container.translationPackManager.refreshInventory() }"
+                self.assertEqual(original.count(inventory_new), 1)
+                original = original.replace(inventory_new, inventory_old, 1)
                 self.assertEqual(hashlib.sha256(original.encode('utf-8')).hexdigest(),
                                  item['sha256'], 'Unexpected non-freeze changes in ViewModel')
                 continue
