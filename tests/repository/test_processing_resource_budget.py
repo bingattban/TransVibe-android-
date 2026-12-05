@@ -18,7 +18,8 @@ class ProcessingResources(unittest.TestCase):
     def test_thread_policy_is_job_local_and_thermal_yields(self):
         src = (BASE / "processing/ProcessingOrchestrator.kt").read_text()
         self.assertIn("configuredProfile.copy(defaultThreads = resourcePlan.threads)", src)
-        self.assertIn("ProcessingResourcePolicy.cooldownMillis(thermalStatus())", src)
+        self.assertEqual(src.count("thermalPacer.nextDelayMillis(resourceSnapshot().copy(thermalStatus = thermalStatus()))"), 2)
+        self.assertIn("val thermalPacer = AdaptiveThermalPacer()", src)
         self.assertIn("if (cooling > 0L) delay(cooling)", src)
         self.assertIn("peakPcmBytes=", src)
 
