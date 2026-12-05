@@ -1,0 +1,119 @@
+package com.transvibe.app.processing
+
+import com.transvibe.app.domain.AsrEngine
+import com.transvibe.app.domain.AudioSegment
+import com.transvibe.app.domain.ModelProfile
+import com.transvibe.app.domain.VadEngine
+import com.transvibe.app.media.SileroVadEngine
+import com.transvibe.app.media.Timebase
+import com.transvibe.app.media.VadWindowResult
+import com.transvibe.app.persistence.JobEntity
+import com.transvibe.app.persistence.TranscriptDao
+import com.transvibe.app.persistence.TranscriptSegmentEntity
+import com.transvibe.app.persistence.TranslationEntity
+import com.transvibe.app.translation.TranslationPipeline
+import com.transvibe.app.translation.TranslationReusePolicy
+import com.transvibe.app.translation.TranslationRoutingPolicy
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
+/** Process exactly one verified range using caller-owned, already-open engines.
+ * The caller must hold the job operation gate and all acquired pack leases until
+ * this call returns. No concurrent ASR, engine lifecycle or playback mutations. */
+internal class VerifiedRangeExecutor(
+    private val asr: AsrEngine,
+    private val vad: VadEngine,
+    private val pipeline: TranslationPipeline,
+    private val acquirePack: suspend (String) -> Unit,
+    private val nowMs: () -> Long,
+    private val commit: suspend (JobEntity, MediaTimeRange, List<TranscriptSegmentEntity>, List<TranslationEntity>) -> Unit
+) {
+    suspend fun execute(job: JobEntity, profile: ModelProfile, pcm: VerifiedRangePcm,
+                        firstSourceIndex: Int): Int {
+        val range = pcm.range
+        require(profile.modelId == job.actualModelId && profile.profileVersion == job.profileVersion)
+        require(asr.engineId == job.actualEngineId && firstSourceIndex >= 0)
+        require(pcm.samples16k.isNotEmpty() && pcm.samples16k.size <= ProcessingResourcePolicy.MAX_WINDOW_SAMPLES)
+        require(pcm.firstSampleUs >= range.startUs && pcm.firstSampleUs < range.endUs)
+        val detected = if (vad is SileroVadEngine) {
+            vad.detectWithSource(pcm.samples16k, pcm.firstSampleUs, profile)
+        } else VadWindowResult(vad.detectSpeechRegions(pcm.samples16k, pcm.firstSampleUs, profile), false)
+        val admission = SpeechWindowAdmission.plan(pcm.samples16k, pcm.firstSampleUs,
+            profile.maxChunkDurationMs, detected)
+        // Do not certify a negative heuristic or empty ASR as a proven silent range.
+        // Until device tests validate VAD negatives, only digital silence may commit zero rows.
+        if (admission.regions.isEmpty()) {
+            require(pcm.samples16k.all { it == 0f }) { "RANGE_SILENCE_UNVERIFIED" }
+        }
+        val segments = mutableListOf<TranscriptSegmentEntity>()
+        var index = firstSourceIndex
+        val maxSamples = Timebase.microsToSamples(profile.maxChunkDurationMs * 1000L)
+            .coerceIn(1L, ProcessingResourcePolicy.MAX_WINDOW_SAMPLES.toLong()).toInt()
+        for (region in admission.regions) {
+            val first = Timebase.microsToSamples(region.startUs - pcm.firstSampleUs).toInt()
+                .coerceIn(0, pcm.samples16k.size)
+            val last = Timebase.microsToSamples(region.endUs - pcm.firstSampleUs).toInt()
+                .coerceIn(first, pcm.samples16k.size)
+            require(last > first) { "RANGE_EMPTY_SPEECH_SLICE" }
+            var offset = first
+            while (offset < last) {
+                currentCoroutineContext().ensureActive()
+                val end = minOf(last, offset + maxSamples)
+                val startUs = pcm.firstSampleUs + Timebase.samplesToMicros(offset.toLong())
+                val endUs = minOf(range.endUs, pcm.firstSampleUs + Timebase.samplesToMicros(end.toLong()))
+                require(index < Int.MAX_VALUE && endUs > startUs)
+                val audio = AudioSegment(index, startUs, endUs,
+                    pcmSamples = pcm.samples16k.copyOfRange(offset, end), vadConfidence = region.confidence)
+                val result = try { asr.transcribe(audio, job.sourceLanguageSetting).getOrThrow() }
+                             finally { audio.close() }
+                require(result.engineId == job.actualEngineId && result.modelId == job.actualModelId)
+                val words = result.segments.filter { it.text.isNotBlank() }
+                require(words.isNotEmpty()) { "RANGE_ASR_EMPTY" }
+                require(words.size <= LiveSubtitleRange.MAX_ROWS - segments.size) { "RANGE_ROW_LIMIT" }
+                words.forEachIndexed { order, word ->
+                    require(word.startUs >= range.startUs && word.endUs <= range.endUs &&
+                        word.endUs > word.startUs && word.engineId == job.actualEngineId &&
+                        word.modelId == job.actualModelId) { "RANGE_ASR_TIMESTAMP" }
+                    segments.add(TranscriptSegmentEntity(
+                        job.jobId + "_" + index + "_" + order, job.jobId, index, order,
+                        word.startUs, word.endUs, word.text, word.language, word.engineId, word.modelId))
+                }
+                index++
+                offset = end
+            }
+        }
+        val translations = mutableListOf<TranslationEntity>()
+        if (job.targetLanguageSetting == "ar") {
+            for (segment in segments) {
+                currentCoroutineContext().ensureActive()
+                val source = segment.detectedLanguage?.takeIf { it != "unknown" && it != "auto" }
+                    ?: job.sourceLanguageSetting.takeIf { it != "unknown" && it != "auto" }
+                val route = TranslationRoutingPolicy.planRoute(source, job.targetLanguageSetting)
+                route.requiredPacks.forEach { acquirePack(it) }
+                val outcome = pipeline.translateSegment(segment.segmentId, segment.originalText,
+                    source, job.targetLanguageSetting)
+                check(outcome.isFullyComplete && outcome.segmentId == segment.segmentId) {
+                    "RANGE_TRANSLATION_FAILED"
+                }
+                translations.add(TranslationEntity(segment.segmentId, job.jobId, outcome.sourceLang,
+                    job.targetLanguageSetting, outcome.englishIntermediate, outcome.finalArabic,
+                    outcome.stage1Status.name, outcome.stage2Status.name, nowMs(),
+                    TranslationReusePolicy.fingerprint(job, segment, route)))
+            }
+        }
+        RangeCommitPolicy.validate(job, range.startUs, range.endUs, range.endUs, segments, translations)
+        currentCoroutineContext().ensureActive()
+        commit(job, range, segments.toList(), translations.toList())
+        return segments.size
+    }
+
+    companion object {
+        /** The real Room transaction is the sole persistence path; no progress watermark is updated. */
+        fun withDao(asr: AsrEngine, vad: VadEngine, pipeline: TranslationPipeline,
+                    acquirePack: suspend (String) -> Unit, nowMs: () -> Long,
+                    dao: TranscriptDao): VerifiedRangeExecutor =
+            VerifiedRangeExecutor(asr, vad, pipeline, acquirePack, nowMs) { job, range, segments, translations ->
+                dao.commitVerifiedRange(job.jobId, range.startUs, range.endUs, range.endUs, segments, translations)
+            }
+    }
+}
