@@ -88,6 +88,37 @@ class ProcessingPerformanceTest {
         }
     }
 
+    @Test fun independentRangesHaveSeparateTimingAndCommittedCounts() = runTest {
+        var now = 0L
+        val metric = ProcessingPerformance({ now }, { null }, { null })
+        assertTrue(metric.summary(PerformanceOutcome.FAILED).contains("verifiedRangeWallMs=NA"))
+        metric.measure(PerformanceStage.VERIFIED_RANGES) {
+            now += 500L
+            metric.recordCommittedRange(true, 20_000_000L)
+            now += 300L
+            metric.recordCommittedRange(false, 10_000_000L)
+        }
+        val summary = metric.summary(PerformanceOutcome.COMPLETED)
+        assertTrue(summary.contains("verifiedRangeWallMs=800"))
+        assertTrue(summary.contains("priorityRanges=1 gapRanges=1 committedRangeUs=30000000"))
+    }
+
+    @Test fun failedRangeTimeIsRecordedWithoutCountingUncommittedWork() = runTest {
+        var now = 0L
+        val metric = ProcessingPerformance({ now }, { null }, { null })
+        try {
+            metric.measure(PerformanceStage.VERIFIED_RANGES) {
+                now += 200L
+                throw CancellationException("test")
+            }
+            fail("Cancellation must propagate")
+        } catch (_: CancellationException) {
+            val summary = metric.summary(PerformanceOutcome.CANCELLED)
+            assertTrue(summary.contains("verifiedRangeWallMs=200"))
+            assertTrue(summary.contains("priorityRanges=0 gapRanges=0 committedRangeUs=0"))
+        }
+    }
+
     @Test fun pcmHighWaterAndRemainingAreReportedSeparately() {
         val metric = ProcessingPerformance({ 0L }, { null }, { null })
         metric.recordPcm(1000, 0)

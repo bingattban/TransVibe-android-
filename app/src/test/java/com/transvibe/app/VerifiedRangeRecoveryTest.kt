@@ -54,6 +54,47 @@ class VerifiedRangeRecoveryTest {
             translation(prefix), translation(distant).copy(inputFingerprint = "stale")))) }
     }
 
+    @Test fun boundExecutorRejectsForeignJobBeforeReadingOrDecoding() = runBlocking {
+        val loop = VerifiedRangeWorkLoop({ error("unexpected receipt read") }, boundJob = job) {
+            error("unexpected decode")
+        }
+        try {
+            loop.run(job.copy(jobId = "foreign"), { null }) { _, _ -> fail("unexpected publication") }
+            fail("foreign job accepted")
+        } catch (e: IllegalArgumentException) {
+            assertEquals("RANGE_EXECUTOR_JOB_MISMATCH", e.message)
+        }
+    }
+
+    @Test fun cancellationAfterDurableCommitRecoversWithoutRepeatingRange() = runBlocking {
+        val rows = mutableListOf<VerifiedSubtitleRangeEntity>()
+        val initial = snapshot.copy(receipts = emptyList(), segments = listOf(prefix),
+            translations = listOf(translation(prefix)))
+        val first = VerifiedRangeWorkLoop({ rows.toList() }, boundJob = job) { r ->
+            rows.add(VerifiedSubtitleRangeEntity("j", r.startUs, r.endUs, "ar", 0))
+            0
+        }
+        try {
+            first.run(job, { PlaybackDemand("j", 70_000L) }, initial) { _, _ ->
+                throw kotlinx.coroutines.CancellationException("after commit")
+            }
+            fail("cancellation swallowed")
+        } catch (_: kotlinx.coroutines.CancellationException) {}
+        val committed = rows.single()
+        val recovered = initial.copy(receipts = rows.toList())
+        val works = mutableListOf<RangeWork>()
+        val second = VerifiedRangeWorkLoop({ rows.toList() }, boundJob = job) { r ->
+            rows.add(VerifiedSubtitleRangeEntity("j", r.startUs, r.endUs, "ar", 0))
+            0
+        }
+        val result = second.run(job, { PlaybackDemand("j", 90_000L) }, recovered) { w, _ ->
+            works.add(w)
+        }
+        assertTrue(works.none { it.range.startUs < committed.endUs && it.range.endUs > committed.startUs })
+        assertEquals(RangeWorkKind.FILL_GAP, works.first().kind)
+        assertTrue(result.isComplete(job.durationUs))
+    }
+
     @Test fun recoveredLoopSkipsAlreadySavedRangeAndFillsGapFirst() = runBlocking {
         val rows = mutableListOf(receipt)
         val work = mutableListOf<RangeWork>()
