@@ -236,6 +236,16 @@ class CoGoFoundationContract(unittest.TestCase):
                 for symbol in ('nativeInit', 'nativeTranscribe', 'nativeFree', 'nativeCancel'):
                     self.assertIn(symbol,source)
                 continue
+            if rel == 'app/src/main/java/com/transvibe/app/asr/WhisperEngine.kt':
+                # Reverse only the exact timestamp bounds change; protect all other engine logic.
+                source = target.read_text(encoding='utf-8')
+                changes = [("            val mapped = rawSegments.mapIndexedNotNull { idx, seg ->\n                val bounds = WhisperTimestampBounds.clip(segment.startUs, segment.endUs, seg.startMs, seg.endMs)\n                    ?: return@mapIndexedNotNull null\n                TranscriptSegment(", "            val mapped = rawSegments.mapIndexed { idx, seg ->\n                val absStartUs = segment.startUs + (seg.startMs * 1000L)\n                val absEndUs = (segment.startUs + (seg.endMs * 1000L)).coerceAtMost(segment.endUs)\n                TranscriptSegment("),
+                           ("                    startUs = bounds.first,\n                    endUs = bounds.second,", "                    startUs = absStartUs,\n                    endUs = absEndUs.coerceAtLeast(absStartUs + 1000L),")]
+                for new, old in changes:
+                    self.assertEqual(source.count(new), 1)
+                    source = source.replace(new, old, 1)
+                self.assertEqual(hashlib.sha256(source.encode()).hexdigest(), item['sha256'])
+                continue
             if rel == 'app/src/main/java/com/transvibe/app/translation/TranslationPackManager.kt':
                 # PR #54: exact reviewed inventory/cancellation implementation.
                 # Keep the original manifest unchanged and pin only this modified file.
