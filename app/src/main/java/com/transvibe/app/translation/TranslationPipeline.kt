@@ -69,6 +69,9 @@ class TranslationPipeline(private val engine: TranslationEngine) {
         return try {
             val result = withTimeoutOrNull(60_000L) { engine.translate(segmentId, text, source, target) }
                 ?: Result.failure(IllegalStateException("TRANSLATION_TIMEOUT: $source->$target after 60 seconds"))
+            // A TranslationEngine may return cancellation as Result.failure instead of throwing.
+            // Preserve coroutine cancellation; never persist it as a translation-stage failure.
+            (result.exceptionOrNull() as? kotlinx.coroutines.CancellationException)?.let { throw it }
             val translated = result.getOrNull()
             if (translated != null) {
                 if (translated.segmentId != segmentId || translated.sourceLanguage != source ||
