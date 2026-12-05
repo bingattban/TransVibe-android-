@@ -321,13 +321,7 @@ class ModelLifecycleManager(
             return Result.failure(IllegalStateException("MISSING_MODEL_ASSET: tokens file missing"))
         }
         return when (model.engineType) {
-            EngineType.SHERPA_MOONSHINE_AR -> {
-                val hasPre = files.any { it.name.contains("preprocess") }
-                val hasEnc = files.any { it.name.contains("encode") }
-                val hasDec = files.any { it.name.contains("decode") || it.name.contains("cached") }
-                if (hasPre && hasEnc && hasDec) Result.success(Unit)
-                else Result.failure(IllegalStateException("MISSING_MODEL_ASSET: Incomplete Moonshine bundle"))
-            }
+            EngineType.SHERPA_MOONSHINE_AR -> MoonshineArabicAssets.resolve(dir).map { Unit }
             EngineType.SHERPA_MOONSHINE_EN -> MoonshineEnglishAssets.resolve(dir).map { Unit }
             EngineType.SHERPA_SENSEVOICE -> {
                 val hasOnnx = files.any { it.extension == "onnx" || it.extension == "ort" }
