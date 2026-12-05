@@ -13,8 +13,8 @@ import kotlinx.coroutines.ensureActive
  * Executes one bounded range at a time. The caller owns the job, the open engines
  * and translation leases exclusively. Do not run alongside the sequential producer.
  *
- * A fresh handoff accepts only the already published prefix and an empty receipt
- * table. Resuming independent receipts requires a separate recovery protocol.
+ * Existing receipts require a validated recovery snapshot before restarting.
+ * The sequential prefix stays fixed while independent ranges are added.
  * This loop never updates the sequential checkpoint or marks the job completed.
  */
 internal class VerifiedRangeWorkLoop(
@@ -24,15 +24,22 @@ internal class VerifiedRangeWorkLoop(
     suspend fun run(
         job: JobEntity,
         demand: () -> PlaybackDemand?,
+        recovery: RangeRecoverySnapshot? = null,
         onCommitted: suspend (RangeWork, SubtitleIntervalCoverage) -> Unit
     ): SubtitleIntervalCoverage {
         val prefix = requireNotNull(job.liveReadyThroughUs) { "RANGE_HANDOFF_PREFIX_MISSING" }
         require(job.durationUs > 0L && prefix in 0L..job.durationUs)
         require(job.lastCheckpointUs <= prefix) { "RANGE_HANDOFF_UNVERIFIED_TAIL" }
-        check(receipts().isEmpty()) { "RANGE_HANDOFF_RECOVERY_REQUIRED" }
-        var coverage = SubtitleIntervalCoverage.fromPrefix(prefix)
-        val expected = mutableSetOf<VerifiedSubtitleRangeEntity>()
-        var allowPriority = true
+        val saved = receipts()
+        check(saved.isEmpty() || recovery != null) { "RANGE_HANDOFF_RECOVERY_REQUIRED" }
+        var coverage = if (recovery == null) SubtitleIntervalCoverage.fromPrefix(prefix) else {
+            check(saved.size == recovery.receipts.size &&
+                saved.toSet() == recovery.receipts.toSet()) { "RANGE_RECOVERY_SNAPSHOT_CHANGED" }
+            VerifiedRangeRecovery.restore(job, recovery)
+        }
+        val expected = saved.toMutableSet()
+        // A restart cannot bypass the fairness rule.
+        var allowPriority = saved.isEmpty()
         while (true) {
             currentCoroutineContext().ensureActive()
             val position = demand()?.takeIf { it.jobId == job.jobId && it.positionMs >= 0L }?.positionMs

@@ -188,6 +188,17 @@ class ProcessingOrchestrator(
                     )
                     return Result.failure(IllegalStateException(message))
                 }
+                // REPLACE on the legacy sequential path would cascade-delete range receipts.
+                // Until the range-mode handoff is wired, refuse rather than duplicate or erase data.
+                if (transcriptDao.getVerifiedRanges(jobId).isNotEmpty()) {
+                    val message = "RANGE_RESUME_REQUIRED: Saved independent ranges were kept."
+                    _progress.value = ProcessingProgress(
+                        jobId, JobState.FAILED, "Range recovery required", 0L,
+                        inspection.durationUs / 1000L, System.currentTimeMillis(),
+                        asrEngine.engineId, model.modelId, warningMessage = message
+                    )
+                    return Result.failure(IllegalStateException(message))
+                }
                 // A persisted time checkpoint alone cannot prove that any ASR
                 // words survived; otherwise a retry jumps to the end again.
                 val hasSavedTranscript = validResume && transcriptDao.getSegmentsForJob(jobId)

@@ -77,6 +77,14 @@ interface TranscriptDao {
     @Query("SELECT * FROM verified_subtitle_ranges WHERE jobId = :jobId ORDER BY startUs")
     suspend fun getVerifiedRanges(jobId: String): List<VerifiedSubtitleRangeEntity>
 
+    // Snapshot all persisted range evidence atomically before restarting the range loop.
+    @androidx.room.Transaction
+    suspend fun readRangeRecoverySnapshot(jobId: String): com.transvibe.app.processing.RangeRecoverySnapshot {
+        val job = checkNotNull(getRangeJob(jobId)) { "RANGE_JOB_NOT_FOUND" }
+        return com.transvibe.app.processing.RangeRecoverySnapshot(job, getVerifiedRanges(jobId),
+            getSegmentsForJob(jobId), getTranslationsForJob(jobId, job.targetLanguageSetting))
+    }
+
     @Query("SELECT COUNT(*) FROM verified_subtitle_ranges WHERE jobId = :jobId AND startUs < :endUs AND endUs > :startUs")
     suspend fun countOverlappingVerifiedRanges(jobId: String, startUs: Long, endUs: Long): Int
 
