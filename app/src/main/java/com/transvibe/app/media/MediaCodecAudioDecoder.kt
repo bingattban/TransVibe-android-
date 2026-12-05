@@ -33,14 +33,24 @@ class MediaCodecAudioDecoder(
         uri: Uri,
         trackIndex: Int,
         startFromUs: Long
+    ): Flow<DecodedAudioFrame> = streamDecodedRange(uri, trackIndex, startFromUs, null)
+
+    /** Range decoding is separate from the existing sequential AudioDecoder API.
+     * Seeking is codec preroll only; only clipped PCM reaches the caller. */
+    fun streamDecodedRange(
+        uri: Uri,
+        trackIndex: Int,
+        startFromUs: Long,
+        endExclusiveUs: Long?
     ): Flow<DecodedAudioFrame> = flow {
+        require(startFromUs >= 0L && (endExclusiveUs == null || endExclusiveUs > startFromUs))
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
             extractor.setDataSource(context, uri, null)
             extractor.selectTrack(trackIndex)
             if (startFromUs > 0L) {
-                extractor.seekTo(startFromUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                extractor.seekTo(startFromUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
             }
             val format = extractor.getTrackFormat(trackIndex)
             val mime = format.getString(MediaFormat.KEY_MIME)
@@ -111,14 +121,19 @@ class MediaCodecAudioDecoder(
                                 val shortBuf = outBuf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
                                 ShortArray(shortBuf.remaining()).also { shortBuf.get(it) }
                             }
-                            emit(
-                                DecodedAudioFrame(
-                                    ptsUs = bufferInfo.presentationTimeUs.coerceAtLeast(0L),
-                                    sampleRateHz = sampleRate,
-                                    channelCount = channelCount,
-                                    pcm16 = shorts
-                                )
+                            val frame = DecodedAudioFrame(
+                                ptsUs = bufferInfo.presentationTimeUs.coerceAtLeast(0L),
+                                sampleRateHz = sampleRate,
+                                channelCount = channelCount,
+                                pcm16 = shorts
                             )
+                            val clipped = PcmRangeClipper.clip(frame, startFromUs, endExclusiveUs)
+                            if (clipped != null) emit(clipped)
+                            // A decoded buffer starting at the exclusive end is outside the
+                            // requested range. Still release it before closing the decoder.
+                            if (endExclusiveUs != null && frame.ptsUs >= endExclusiveUs) {
+                                outputDone = true
+                            }
                         }
                         codec.releaseOutputBuffer(outIdx, false)
                         if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
