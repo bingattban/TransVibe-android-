@@ -55,21 +55,14 @@ object SherpaNativeBridge {
         if (isMoonshine) {
             val moonCls = Class.forName(PREFIX + "OfflineMoonshineModelConfig")
             val moonCfg = moonCls.getDeclaredConstructor().newInstance()
-            val encoder = unique(files, "Moonshine encoder") {
-                it.extension == "onnx" && it.name.contains("encode")
-            }
-            moonCls.getMethod("setEncoder", String::class.java).invoke(moonCfg, encoder.absolutePath)
-            val merged = files.filter { it.extension == "onnx" && it.name.contains("merged") && it.name.contains("decode") }
-            if (merged.isNotEmpty()) {
-                require(merged.size == 1 && merged.single().length() > 0)
-                moonCls.getMethod("setMergedDecoder", String::class.java).invoke(moonCfg, merged.single().absolutePath)
+            val assets = com.transvibe.app.models.MoonshineArabicAssets.resolve(dir).getOrThrow()
+            moonCls.getMethod("setEncoder", String::class.java).invoke(moonCfg, assets.encoder.absolutePath)
+            if (assets.merged != null) {
+                moonCls.getMethod("setMergedDecoder", String::class.java).invoke(moonCfg, assets.merged.absolutePath)
             } else {
-                val pre = unique(files, "Moonshine preprocessor") { it.extension == "onnx" && it.name.contains("preprocess") }
-                val uncached = unique(files, "Moonshine uncached decoder") { it.extension == "onnx" && it.name.contains("uncached") }
-                val cached = unique(files, "Moonshine cached decoder") { it.extension == "onnx" && it.name.contains("cached") && !it.name.contains("uncached") }
-                moonCls.getMethod("setPreprocessor", String::class.java).invoke(moonCfg, pre.absolutePath)
-                moonCls.getMethod("setUncachedDecoder", String::class.java).invoke(moonCfg, uncached.absolutePath)
-                moonCls.getMethod("setCachedDecoder", String::class.java).invoke(moonCfg, cached.absolutePath)
+                moonCls.getMethod("setPreprocessor", String::class.java).invoke(moonCfg, checkNotNull(assets.preprocessor).absolutePath)
+                moonCls.getMethod("setUncachedDecoder", String::class.java).invoke(moonCfg, checkNotNull(assets.uncached).absolutePath)
+                moonCls.getMethod("setCachedDecoder", String::class.java).invoke(moonCfg, checkNotNull(assets.cached).absolutePath)
             }
             modelCfgCls.getMethod("setMoonshine", moonCls).invoke(modelConfig, moonCfg)
         } else {

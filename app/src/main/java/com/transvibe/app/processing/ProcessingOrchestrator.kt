@@ -177,7 +177,7 @@ class ProcessingOrchestrator(
                     currentModelId = model.modelId,
                     currentModelSha256 = installed.localSha256,
                     currentSourceLang = sourceLang,
-                    currentPreprocessingVersion = 1,
+                    currentPreprocessingVersion = WhisperSpeechBatching.preprocessingVersion(model.modelId),
                     currentProfileVersion = profile.profileVersion
                 )
                 // Do not combine an old job's transcript with a different media/model/profile.
@@ -232,7 +232,7 @@ class ProcessingOrchestrator(
                     modelSha256 = installed.localSha256,
                     sourceLanguageSetting = sourceLang,
                     targetLanguageSetting = targetLang,
-                    preprocessingVersion = 1,
+                    preprocessingVersion = WhisperSpeechBatching.preprocessingVersion(model.modelId),
                     profileVersion = profile.profileVersion,
                     state = JobState.DECODING.name,
                     lastCheckpointUs = resumeFromUs,
@@ -697,7 +697,7 @@ class ProcessingOrchestrator(
             vadFallbackWindows.incrementAndGet()
             Log.w("TransVibeASR", "VAD bounded audio rescue: " + decision.reason.name)
         }
-        for (region in decision.regions) {
+        for (region in WhisperSpeechBatching.group(profile.modelId, decision.regions, profile.maxChunkDurationMs)) {
             val startSample = Timebase.microsToSamples(region.startUs - baseStartUs).toInt().coerceIn(0, pcm.size)
             val endSample = Timebase.microsToSamples(region.endUs - baseStartUs).toInt().coerceIn(startSample, pcm.size)
             if (endSample - startSample < 1600) continue

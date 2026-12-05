@@ -355,6 +355,14 @@ private fun PipelineTimelineCard(progress: ProcessingProgress?, isArabic: Boolea
         JobState.TRANSLATING -> 3
         JobState.FINALIZING -> 4
         JobState.COMPLETED -> processingPipelineStages.size
+        JobState.FAILED, JobState.INTERRUPTED_RECOVERABLE -> when {
+            progress.warningMessage?.contains("TRANSLATION_PACK_MISSING") == true ||
+                progress.stageLabel.startsWith("Translation", ignoreCase = true) -> 3
+            progress.warningMessage?.contains("AUDIO_NO_PCM") == true -> 1
+            progress.warningMessage?.contains("VAD_NO_SPEECH") == true ||
+                progress.warningMessage?.contains("ASR_NO_TRANSCRIPT") == true -> 2
+            else -> 0
+        }
         else -> 0
     }
     GlassCard {
@@ -500,7 +508,11 @@ private fun ProcessingErrorBanner(
     isArabic: Boolean
 ) {
     val semantic = LocalStatusColors.current
-    val warning = if (noTranscript && isArabic) {
+    val warning = if (isArabic && progress.warningMessage?.contains("TRANSLATION_PACK_MISSING") == true) {
+        val pair = Regex("TRANSLATION_PACK_MISSING:\\s*([a-z]+->[a-z]+)")
+            .find(progress.warningMessage.orEmpty())?.groupValues?.get(1).orEmpty()
+        "حزمة الترجمة غير مثبتة ($pair). حمّل الحزمة المطلوبة من حزم الترجمة، ثم أعد ترجمة النص المحفوظ. إذا كانت لغة الفيديو معروفة، حددها بدل الكشف التلقائي عند بدء مهمة جديدة."
+    } else if (noTranscript && isArabic) {
         when {
             progress.warningMessage?.contains("AUDIO_NO_PCM") == true -> "تعذر استخراج الصوت من الفيديو. تأكد من وجود مسار صوتي صالح."
             progress.warningMessage?.contains("VAD_NO_SPEECH") == true -> "لم يُكتشف كلام واضح في الصوت. تحقق من مستوى الصوت وأعد المحاولة."
