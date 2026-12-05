@@ -1,7 +1,7 @@
 package com.transvibe.app.processing
 
 /** Half-open interval in media microseconds; silence must also be explicitly proven. */
-internal data class MediaTimeRange(val startUs: Long, val endUs: Long) {
+data class MediaTimeRange(val startUs: Long, val endUs: Long) {
     init { require(startUs >= 0L && endUs > startUs) }
     fun contains(positionUs: Long): Boolean = positionUs >= startUs && positionUs < endUs
 }

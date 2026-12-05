@@ -8,7 +8,7 @@ internal object ProgressiveSeekPolicy {
         positionMs.coerceIn(0L, durationMs.coerceAtLeast(0L))
 
     fun aheadMs(coverage: ProgressivePlayback?, positionMs: Long): Long =
-        ((coverage?.readyThroughUs ?: 0L) / 1000L - positionMs.coerceAtLeast(0L)).coerceAtLeast(0L)
+        ((coverage?.readySpanAt(positionMs)?.endUs ?: 0L) / 1000L - positionMs.coerceAtLeast(0L)).coerceAtLeast(0L)
 
     fun canSeek(coverage: ProgressivePlayback?, positionMs: Long): Boolean =
         coverage?.canPlay(positionMs) == true
@@ -18,7 +18,8 @@ internal object ProgressiveSeekPolicy {
                    range: LiveSubtitleRange?, positionMs: Long): Boolean =
         published != null && loaded != null && published.jobId == loaded.jobId &&
             published.canPlay(positionMs) && loaded.canPlay(positionMs) &&
-            range?.contains(positionMs) == true
+            range?.contains(positionMs) == true &&
+            published.coversRange(range.readStartUs, range.readEndUs)
 
     /** A stopped attempt cannot extend its prefix. A completed one may still load another page. */
     fun cannotReach(published: ProgressivePlayback?, positionMs: Long): Boolean =

@@ -143,7 +143,7 @@ fun PlayerPreviewScreen(
     }
     val pagePosition = pendingSeekMs?.takeIf { matchingLive?.canPlay(it) == true } ?: currentPosMs
     val requestedRange = if (liveMode && matchingLive?.hasCues == true)
-        LiveSubtitleRange.forPosition(pagePosition, matchingLive.readyThroughUs) else null
+        LiveSubtitleRange.forCoverage(pagePosition, matchingLive) else null
     // Once the local page is full, further remote coverage updates do not reload it.
     LaunchedEffect(jobId, requestedRange, matchingLive?.complete, matchingLive?.running, retryPage) {
         if (liveMode && matchingLive != null && requestedRange != null) {
@@ -157,6 +157,7 @@ fun PlayerPreviewScreen(
                     loadedRange = requestedRange
                     loadedCoverage = matchingLive.copy(
                         readyThroughUs = requestedRange.endUs,
+                        verifiedIntervals = emptyList(),
                         complete = matchingLive.complete && requestedRange.endUs >= matchingLive.readyThroughUs
                     )
                     liveReadError = false
@@ -382,10 +383,16 @@ fun PlayerPreviewScreen(
                 style = MaterialTheme.typography.bodyMedium
             )
             Text(
-                text = (if (isArabic) "الترجمة الجاهزة: " else "Subtitles ready: ") +
+                text = (if (isArabic) "الترجمة المتصلة من البداية: " else "Continuous subtitles from start: ") +
                     SrtVttExporter.formatTimestamp(matchingLive?.readyThroughUs ?: 0L, '.'),
                 style = MaterialTheme.typography.bodySmall
             )
+            matchingLive?.verifiedIntervals?.takeIf { it.isNotEmpty() }?.let { intervals ->
+                Text(
+                    text = (if (isArabic) "نطاقات جاهزة منفصلة: " else "Separate ready ranges: ") + intervals.size,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
             Text(
                 text = (if (isArabic) "الترجمة المتقدمة على المشاهدة: " else "Subtitle lead: ") +
                     ProgressiveSeekPolicy.aheadMs(matchingLive, currentPosMs) / 1000L + (if (isArabic) " ث" else "s"),
