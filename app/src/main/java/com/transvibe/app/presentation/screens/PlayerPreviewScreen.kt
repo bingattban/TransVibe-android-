@@ -143,8 +143,9 @@ fun PlayerPreviewScreen(
     }
     val pagePosition = pendingSeekMs?.takeIf { matchingLive?.canPlay(it) == true } ?: currentPosMs
     val requestedRange = if (liveMode && matchingLive?.hasCues == true)
-        LiveSubtitleRange.forCoverage(pagePosition, matchingLive) else null
-    // Once the local page is full, further remote coverage updates do not reload it.
+        com.transvibe.app.processing.LivePageRetentionPolicy.select(pagePosition, matchingLive,
+            loadedCoverage, loadedRange) else null
+    // Keep the valid local page until it needs forward coverage or becomes invalid.
     LaunchedEffect(jobId, requestedRange, matchingLive?.complete, matchingLive?.running, retryPage) {
         if (liveMode && matchingLive != null && requestedRange != null) {
             try {
