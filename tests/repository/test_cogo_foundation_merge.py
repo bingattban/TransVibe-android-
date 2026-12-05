@@ -48,6 +48,16 @@ class CoGoFoundationContract(unittest.TestCase):
                 self.assertIn('android:roundIcon="@mipmap/ic_launcher_round"',xml)
                 self.assertIn('android:name=".TransVibeApplication"',xml)
                 continue
+            if rel == 'app/src/main/java/com/transvibe/app/media/BoundaryReconciler.kt':
+                source = target.read_text(encoding='utf-8')
+                changes = [("        val cues = mutableListOf<SubtitleCue>()\n        var previousSegment: TranscriptSegment? = null\n        for ((idx, seg) in sorted.withIndex()) {", "        val cues = mutableListOf<SubtitleCue>()\n        for ((idx, seg) in sorted.withIndex()) {"),
+                           ("                val overlapUs = prev.endUs - startUs\n                val previous = previousSegment\n                if (previous != null && BoundaryDuplicatePolicy.isDuplicate(previous, seg, overlapUs)) {\n                    // Retain the first cue ID/text/translation source, but recover its\n                    // otherwise lost tail only until the next distinct cue starts.\n                    val nextStart = sorted.getOrNull(idx + 1)?.let {\n                        Timebase.clampToDuration(it.startUs, totalDurationUs)\n                    } ?: totalDurationUs\n                    val safeEnd = maxOf(prev.endUs, minOf(endUs, nextStart))\n                    cues[cues.lastIndex] = prev.copy(endUs = safeEnd)\n                    continue\n                }", "                // Only deduplicate if text is identical AND within overlap boundary window (<= 1500ms)\n                val overlapUs = prev.endUs - startUs\n                if (overlapUs <= 1_500_000L && prev.originalText.trim() == seg.text.trim()) {\n                    continue\n                }"),
+                           ("                )\n            )\n            previousSegment = seg\n        }\n        return cues", "                )\n            )\n        }\n        return cues")]
+                for new, old in changes:
+                    self.assertEqual(source.count(new), 1, rel)
+                    source = source.replace(new, old, 1)
+                self.assertEqual(hashlib.sha256(source.encode()).hexdigest(), item['sha256'])
+                continue
             if rel == 'app/src/main/java/com/transvibe/app/media/MediaCodecAudioDecoder.kt':
                 source = target.read_text(encoding='utf-8')
                 changes = [("    ): Flow<DecodedAudioFrame> = streamDecodedRange(uri, trackIndex, startFromUs, null)\n\n    /** Range decoding is separate from the existing sequential AudioDecoder API.\n     * Seeking is codec preroll only; only clipped PCM reaches the caller. */\n    fun streamDecodedRange(\n        uri: Uri,\n        trackIndex: Int,\n        startFromUs: Long,\n        endExclusiveUs: Long?\n    ): Flow<DecodedAudioFrame> = flow {\n        require(startFromUs >= 0L && (endExclusiveUs == null || endExclusiveUs > startFromUs))\n        val extractor = MediaExtractor()", "    ): Flow<DecodedAudioFrame> = flow {\n        val extractor = MediaExtractor()"),
