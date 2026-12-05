@@ -18,9 +18,10 @@ class VerifiedRangeExecutorContract(unittest.TestCase):
         self.assertNotIn("saveLiveCoverage(", source)
         self.assertNotIn("advanceAsrCheckpoint(", source)
 
-    def test_sequential_orchestrator_remains_unchanged_until_integration(self):
+    def test_sequential_orchestrator_hands_off_exclusively(self):
         source = (ROOT / "processing/ProcessingOrchestrator.kt").read_text()
-        self.assertNotIn("VerifiedRangeExecutor", source)
+        self.assertIn("VerifiedRangeExecutor.withDao(", source)
+        self.assertLess(source.index("producer.join()"), source.index("VerifiedRangeExecutor.withDao("))
         self.assertIn("decoder.streamDecodedPcm(mediaUri, trackIndex, resumeFromUs)", source)
 
 if __name__ == "__main__":

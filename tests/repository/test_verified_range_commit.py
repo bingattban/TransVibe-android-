@@ -24,7 +24,7 @@ class VerifiedRangeCommit(unittest.TestCase):
     def test_atomic_receipt_is_not_a_sequential_checkpoint_or_playback_authority(self):
         dao = (ROOT / "persistence/Daos.kt").read_text()
         src = (ROOT / "processing/ProcessingOrchestrator.kt").read_text()
-        transaction = dao[dao.index("suspend fun commitVerifiedRange("):dao.index("suspend fun upsertSegments(")]
+        transaction = dao[dao.index("suspend fun commitVerifiedRange("):dao.index("suspend fun promoteCompleteRangeJob(")]
         self.assertIn("@androidx.room.Transaction\n    suspend fun commitVerifiedRange", dao)
         self.assertIn("RangeCommitPolicy.validate(", transaction)
         self.assertIn("countOverlappingVerifiedRanges(", transaction)

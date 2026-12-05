@@ -23,6 +23,8 @@ class VerifiedRangeRecoveryContracts(unittest.TestCase):
         self.assertLess(src.index("if (!validResume)"), src.index("RANGE_RESUME_REQUIRED"))
         self.assertLess(src.index("RANGE_RESUME_REQUIRED"), src.index("jobDao.upsertJob("))
         self.assertIn("if (transcriptDao.getVerifiedRanges(jobId).isNotEmpty())", src)
+        self.assertIn("if (rangeRecovery == null) jobDao.upsertJob(", src)
+        self.assertIn("jobDao.updateRangeJob(old.copy(", src)
 
 if __name__ == "__main__":
     unittest.main()
