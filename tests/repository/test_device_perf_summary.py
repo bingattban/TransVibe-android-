@@ -50,6 +50,39 @@ class DevicePerfSummaryTest(unittest.TestCase):
         self.assertEqual(summarize(["unrelated"])["parsed"], 0)
         self.assertEqual(summarize([])["freshCompletedCohorts"], [])
 
+    def test_real_log_prefix_separates_models_and_threads(self):
+        def actual(model, threads, wall=1000):
+            return log(wall=wall).replace(
+                "TransVibePerf: schema=", f"TransVibePerf: job=deadbeef model={model} threads={threads} schema=")
+        report = summarize([actual("whisper-tiny", 2), actual("whisper-tiny", 2, 3000),
+                            actual("whisper-tiny", 4), actual("sensevoice-small-int8", 2), log()])
+        cohorts = {(row["model"], row["threads"]): row for row in report["freshCompletedCohorts"]}
+        self.assertEqual(len(cohorts), 4)
+        self.assertEqual(cohorts[("whisper-tiny", 2)]["metrics"]["wallMs"]["median"], 2000)
+        self.assertEqual(cohorts[("whisper-tiny", 2)]["attempts"], 2)
+        self.assertEqual(report["missingCohortMetadata"], 1)
+        self.assertNotIn("deadbeef", str(report))
+
+    def test_untrusted_or_incomplete_metadata_is_rejected(self):
+        prefixes = ["model=/private/path threads=2", "model=whisper-tiny threads=0",
+                    "model=whisper-tiny", "threads=2",
+                    "model=whisper-tiny model=whisper-base threads=2",
+                    "model=whisper-tiny threads=2 threads=4"]
+        report = summarize([log().replace("TransVibePerf: schema=", f"TransVibePerf: {prefix} schema=")
+                            for prefix in prefixes])
+        self.assertEqual(report["rejected"], len(prefixes))
+        self.assertEqual(report["parsed"], 0)
+        self.assertNotIn("private", str(report))
+
+    def test_model_ids_match_android_catalog(self):
+        import re
+        from summarize_device_perf import MODEL_IDS
+        catalog = (Path(__file__).resolve().parents[2] /
+                   "app/src/main/java/com/transvibe/app/models/ModelCatalog.kt").read_text(encoding="utf-8")
+        ids = set(re.findall(r'const val \w+_ID = "([^"]+)"', catalog))
+        self.assertEqual(ids, MODEL_IDS)
+
+
 
 if __name__ == "__main__":
     unittest.main()
