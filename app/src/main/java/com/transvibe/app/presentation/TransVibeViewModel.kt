@@ -401,53 +401,50 @@ class TransVibeViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     // E08: Real Whisper Tiny inference benchmark on actual selected media (no silent dummy PCM)
+    private val benchmarkMutex = kotlinx.coroutines.sync.Mutex()
+
     fun runTinyBenchmarkStudy(corpusMediaUri: Uri?) {
         viewModelScope.launch(Dispatchers.Default) {
-            if (corpusMediaUri == null) {
-                _recoveryError.value = "Select a reference audio/video clip first to run a real Whisper Tiny benchmark."
+            if (!benchmarkMutex.tryLock()) {
+                _recoveryError.value = "A benchmark is already running"
                 return@launch
             }
+            _benchmarkSummaries.value = emptyList()
             val tiny = ModelCatalog.findById(ModelCatalog.WHISPER_TINY_ID)!!
-            val installed = modelRecords.value[tiny.modelId]
-            if (installed?.status != ModelStatus.READY || installed.installedPath == null) {
-                _recoveryError.value = "MODEL_NOT_INSTALLED: Install ggml-tiny.bin before running Tiny benchmark"
-                return@launch
-            }
-
-            val inspection = container.mediaInspector.inspect(corpusMediaUri).getOrElse {
-                _recoveryError.value = it.message ?: "Cannot inspect benchmark clip"
-                return@launch
-            }
-
-            val pcmBuffer = ArrayList<Float>(16_000 * 30)
-            container.audioDecoder.streamDecodedPcm(corpusMediaUri, inspection.audioTracks.first().trackIndex, 0L)
-                .collect { frame ->
-                    val resampled = container.resampler.resampleToMono16kFloat(frame.pcm16, frame.sampleRateHz, frame.channelCount)
-                    for (s in resampled) {
-                        if (pcmBuffer.size < 16_000 * 30) pcmBuffer.add(s)
-                    }
-                }
-            if (pcmBuffer.isEmpty()) {
-                _recoveryError.value = "Benchmark clip produced 0 PCM samples"
-                return@launch
-            }
-            val samples = pcmBuffer.toFloatArray()
-            val baseProfile = ModelProfiles.forModel(tiny.modelId)
-            val schedule = TinyBenchmarkRunner.buildInterleavedSchedule(listOf(2, 3, 4), runsPerCandidate = 3)
-            val records = mutableListOf<BenchmarkRunRecord>()
             val engine = WhisperEngine()
-
+            var leased = false
             try {
+                requireNotNull(corpusMediaUri) { "Select an English speech reference clip first" }
+                container.modelLifecycle.acquireLease(tiny.modelId)
+                leased = true
+                val installed = modelRecords.value[tiny.modelId]
+                check(installed?.status == ModelStatus.READY && installed.installedPath != null) {
+                    "MODEL_NOT_INSTALLED: Install ggml-tiny.bin before running Tiny benchmark"
+                }
+                val inspection = container.mediaInspector.inspect(corpusMediaUri).getOrThrow()
+                val track = checkNotNull(inspection.audioTracks.firstOrNull()) { "Benchmark clip has no audio track" }
+                val samples = com.transvibe.app.diagnostics.collectBenchmarkPcm(
+                    container.audioDecoder.streamDecodedPcm(corpusMediaUri, track.trackIndex, 0L)
+                ) { frame ->
+                    container.resampler.resampleToMono16kFloat(frame.pcm16, frame.sampleRateHz, frame.channelCount)
+                }
+                check(samples.isNotEmpty() && samples.all { it.isFinite() }) {
+                    "Benchmark clip produced no usable PCM samples"
+                }
+                val baseProfile = ModelProfiles.forModel(tiny.modelId)
+                val schedule = TinyBenchmarkRunner.buildInterleavedSchedule(listOf(2, 3, 4), runsPerCandidate = 3)
+                val records = mutableListOf<BenchmarkRunRecord>()
                 schedule.forEachIndexed { idx, threads ->
                     val profile = baseProfile.copy(defaultThreads = threads)
-                    val e2eStart = System.currentTimeMillis()
-                    engine.open(tiny, installed.installedPath, profile).getOrThrow()
+                    val e2eStart = android.os.SystemClock.elapsedRealtime()
+                    engine.open(tiny, checkNotNull(installed.installedPath), profile).getOrThrow()
                     val seg = AudioSegment(idx, 0L, (samples.size * 1_000_000L) / 16_000L, pcmSamples = samples)
                     val res = engine.transcribe(seg, "en").getOrThrow()
-                    val e2eEnd = System.currentTimeMillis() - e2eStart
+                    val e2eEnd = android.os.SystemClock.elapsedRealtime() - e2eStart
+                    val pssSample = android.os.Debug.getPss()
                     engine.close()
-
-                    val joinedText = res.segments.joinToString(" ") { it.text }
+                    val joinedText = res.segments.joinToString(" ") { it.text }.trim()
+                    check(joinedText.isNotBlank()) { "BENCHMARK_EMPTY_ASR: no speech recognized; use an English speech clip" }
                     val textHash = MessageDigest.getInstance("SHA-256")
                         .digest(joinedText.toByteArray()).joinToString("") { "%02x".format(it) }.take(12)
 
@@ -461,7 +458,7 @@ class TransVibeViewModel(private val container: AppContainer) : ViewModel() {
                             modelSha256 = installed.localSha256 ?: "local",
                             inferenceTimeMs = res.inferenceDurationMs,
                             endToEndTimeMs = e2eEnd,
-                            peakPssKb = android.os.Debug.getPss(),
+                            peakPssKb = pssSample,
                             thermalStatus = container.thermalMonitor.currentThermalStatus(),
                             outputHash = textHash,
                             transcriptPreview = joinedText.take(120),
@@ -470,10 +467,17 @@ class TransVibeViewModel(private val container: AppContainer) : ViewModel() {
                     )
                 }
                 _benchmarkSummaries.value = TinyBenchmarkRunner.summarize(records)
-            } catch (t: Throwable) {
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (t: Exception) {
                 _recoveryError.value = t.message ?: "Benchmark failed"
             } finally {
-                engine.close()
+                try {
+                    engine.close()
+                } finally {
+                    if (leased) container.modelLifecycle.releaseLease(tiny.modelId)
+                    benchmarkMutex.unlock()
+                }
             }
         }
     }
