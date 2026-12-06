@@ -83,6 +83,15 @@ class DevicePerfSummaryTest(unittest.TestCase):
         self.assertEqual(ids, MODEL_IDS)
 
 
+    def test_input_duration_metrics_optional_for_legacy_and_summarized_for_new_logs(self):
+        newer = log() + " asrInputMeasuredCalls=3 asrInputAudioUs=4500000 asrInputShortCalls=1 asrInputMaxUs=3000000"
+        report = summarize([log(), newer])
+        metrics = report["freshCompletedCohorts"][0]["metrics"]
+        self.assertEqual(metrics["asrInputAudioUs"], {"n": 1, "median": 4500000})
+        self.assertEqual(metrics["asrInputShortCalls"], {"n": 1, "median": 1})
+        self.assertEqual(metrics["asrInputMeasuredCalls"], {"n": 1, "median": 3})
+        self.assertEqual(metrics["asrInputMaxUs"], {"n": 1, "median": 3000000})
+
 
 if __name__ == "__main__":
     unittest.main()
