@@ -116,8 +116,8 @@ internal class ProcessingPerformance(
             " verifiedRangeWallMs=${duration(PerformanceStage.VERIFIED_RANGES)}" +
             " priorityRanges=$priorityRanges gapRanges=$gapRanges committedRangeUs=$committedRangeUs" +
             " asrInputMeasuredCalls=$asrInputMeasuredCalls" +
-            " asrInputAudioUs=${if (asrInputMeasuredCalls > 0L) asrInputAudioUs.toString() else \"NA\"}" +
-            " asrInputShortCalls=${if (asrInputMeasuredCalls > 0L) asrInputShortCalls.toString() else \"NA\"}" +
-            " asrInputMaxUs=${if (asrInputMeasuredCalls > 0L) asrInputMaxUs.toString() else \"NA\"}"
+            " asrInputAudioUs=${if (asrInputMeasuredCalls > 0L) asrInputAudioUs.toString() else "NA"}" +
+            " asrInputShortCalls=${if (asrInputMeasuredCalls > 0L) asrInputShortCalls.toString() else "NA"}" +
+            " asrInputMaxUs=${if (asrInputMeasuredCalls > 0L) asrInputMaxUs.toString() else "NA"}"
     }
 }
