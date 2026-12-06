@@ -9,7 +9,8 @@ NUMERIC = ("audioMs", "wallMs", "inspectMs", "modelOpenMs", "streamWallMs",
            "asrCallWallMs", "asrAttempts", "translationWallMs", "sampledPssMaxKb",
            "sampledThermalMax", "samples", "pcmPeakBytes", "pcmRemainingBytes",
            "firstPlayableMs", "verifiedRangeWallMs", "priorityRanges", "gapRanges",
-           "committedRangeUs")
+           "committedRangeUs", "asrInputMeasuredCalls", "asrInputAudioUs",
+           "asrInputShortCalls", "asrInputMaxUs")
 REQUIRED = ("audioMs", "wallMs", "asrAttempts", "samples", "pcmRemainingBytes")
 OUTCOMES = ("COMPLETED", "FAILED", "CANCELLED")
 # Only approved catalog IDs may appear in output; never echo arbitrary log strings.
@@ -88,7 +89,8 @@ def summarize(lines):
         metrics = {}
         for key in ("wallMs", "modelOpenMs", "asrCallWallMs", "asrAttempts",
                     "translationWallMs", "fullJobRtf", "firstPlayableMs",
-                    "sampledPssMaxKb", "sampledThermalMax", "verifiedRangeWallMs"):
+                    "sampledPssMaxKb", "sampledThermalMax", "verifiedRangeWallMs",
+                    "asrInputMeasuredCalls", "asrInputAudioUs", "asrInputShortCalls", "asrInputMaxUs"):
             values = [r[key] for r in group if r[key] is not None]
             metrics[key] = {"n": len(values), "median": round(median(values), 4) if values else None}
         cohorts.append({"audioMs": duration, "model": model, "threads": threads,
