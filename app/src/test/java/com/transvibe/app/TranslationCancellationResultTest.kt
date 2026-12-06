@@ -77,7 +77,14 @@ class TranslationCancellationResultTest {
             TranslationPipeline(engine).translateSegment("a", "hello", "en")
             fail("Cancellation must propagate")
         } catch (actual: CancellationException) {
-            assertSame(cancellation, actual)
+            // Coroutine stack-trace recovery can copy an exception across a suspend boundary.
+            // Require the original cancellation or a recovered copy linked to its cause.
+            assertEquals(cancellation.message, actual.message)
+            assertTrue("Original cancellation must be preserved in the cause chain",
+                generateSequence<Throwable>(actual) { current ->
+                    current.cause?.takeUnless { it === current }
+                }.take(16).any { it === cancellation })
         }
+        assertEquals(listOf("ar"), engine.targets)
     }
 }
