@@ -24,6 +24,10 @@ internal class ProcessingPerformance(
     private var pcmPeak = 0
     private var pcmRemaining = 0
     private var attempts = 0
+    private var asrInputMeasuredCalls = 0L
+    private var asrInputAudioUs = 0L
+    private var asrInputShortCalls = 0L
+    private var asrInputMaxUs = 0L
     private var firstPlayableMs: Long? = null
     private var priorityRanges = 0L
     private var gapRanges = 0L
@@ -34,6 +38,19 @@ internal class ProcessingPerformance(
         require(durationUs > 0L)
         if (priority) priorityRanges++ else gapRanges++
         committedRangeUs += durationUs
+    }
+
+    /** Submitted sequential ASR audio, including repeated/overlapping and cancelled calls.
+     * Counts samples, not unique media coverage; independent-range work is separate. */
+    @Synchronized
+    fun recordAsrInput(sampleCount: Int, sampleRateHz: Int) {
+        if (sampleCount <= 0 || sampleRateHz <= 0) return
+        val durationUs = sampleCount.toLong() * 1_000_000L / sampleRateHz
+        if (durationUs <= 0L) return
+        asrInputMeasuredCalls++
+        asrInputAudioUs += durationUs
+        if (durationUs < 1_000_000L) asrInputShortCalls++
+        asrInputMaxUs = maxOf(asrInputMaxUs, durationUs)
     }
 
     fun now(): Long = clockMs()
@@ -97,6 +114,10 @@ internal class ProcessingPerformance(
             " pcmPeakBytes=$pcmPeak pcmRemainingBytes=$pcmRemaining fullJobRtf=$rtf" +
             " firstPlayableMs=" + (firstPlayableMs?.toString() ?: "NA") +
             " verifiedRangeWallMs=${duration(PerformanceStage.VERIFIED_RANGES)}" +
-            " priorityRanges=$priorityRanges gapRanges=$gapRanges committedRangeUs=$committedRangeUs"
+            " priorityRanges=$priorityRanges gapRanges=$gapRanges committedRangeUs=$committedRangeUs" +
+            " asrInputMeasuredCalls=$asrInputMeasuredCalls" +
+            " asrInputAudioUs=${if (asrInputMeasuredCalls > 0L) asrInputAudioUs.toString() else \"NA\"}" +
+            " asrInputShortCalls=${if (asrInputMeasuredCalls > 0L) asrInputShortCalls.toString() else \"NA\"}" +
+            " asrInputMaxUs=${if (asrInputMeasuredCalls > 0L) asrInputMaxUs.toString() else \"NA\"}"
     }
 }
