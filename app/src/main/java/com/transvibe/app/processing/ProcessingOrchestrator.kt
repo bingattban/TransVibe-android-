@@ -458,6 +458,7 @@ class ProcessingOrchestrator(
                             asrCalls.incrementAndGet()
                             telemetry.sample()
                             val res = telemetry.measure(PerformanceStage.ASR) {
+                                telemetry.recordAsrInput(seg.pcmSamples.size, seg.sampleRateHz)
                                 asrEngine.transcribe(seg, sourceLang).getOrThrow()
                             }
                             telemetry.sample()
