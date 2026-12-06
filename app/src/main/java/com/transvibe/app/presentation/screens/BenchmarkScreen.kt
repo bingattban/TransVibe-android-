@@ -76,7 +76,7 @@ fun BenchmarkScreen(
         item {
             ScreenHeroHeader(
                 title = if (isArabic) "دراسة أداء Whisper Tiny" else "Tiny Benchmark Study",
-                subtitle = if (isArabic) "مقارنة زمن الاستدلال واستهلاك الذاكرة (2/3/4 خيوط)" else "Measure real inference latency & memory (2/3/4 threads)",
+                subtitle = if (isArabic) "مقارنة 2/3/4 خيوط — أول 30 ثانية من مقطع كلام إنجليزي" else "Compare 2/3/4 threads — first 30 seconds of English speech",
                 icon = Icons.Rounded.Speed,
                 trailing = {
                     IconButton(
@@ -173,7 +173,7 @@ fun BenchmarkScreen(
                     ) {
                         MetadataBadge(Icons.Rounded.Timer, "Median: ${s.medianInferenceMs} ms", highlighted = true)
                         MetadataBadge(Icons.Rounded.Speed, "p90: ${s.p90InferenceMs} ms")
-                        MetadataBadge(Icons.Rounded.Memory, "Peak PSS: ${s.maxPeakPssKb} KB")
+                        MetadataBadge(Icons.Rounded.Memory, "Sampled PSS max: ${s.maxPeakPssKb} KB")
                     }
                 }
             }
