@@ -164,15 +164,21 @@ jobs:
         run: |
           git ls-files --error-unmatch app/libs/sherpa-onnx-1.13.5.aar
           git archive --format=zip --output=TransVibe-CodeOnTheGo-source.zip HEAD
-          python3 - <<'PY'
+          python3 - "$(git rev-parse HEAD)" <<'PY'
+          import sys
           import zipfile
           with zipfile.ZipFile('TransVibe-CodeOnTheGo-source.zip') as z:
+              assert z.comment == sys.argv[1].encode('ascii'), "Source archive commit does not match build checkout"
               assert 'app/libs/arm64-v8a/libtransvibe_whisper.so' in z.namelist()
               assert 'app/libs/native-provenance.json' in z.namelist()
               import hashlib
               assert hashlib.sha256(z.read('app/libs/sherpa-onnx-1.13.5.aar')).hexdigest() == '6419cd8bc983e0c4fab06067f0fe0313fdc0f7103818ac1e7a08d50787b7a82b'
               assert 'release.properties' not in z.namelist()
           PY
+          git rev-parse HEAD > BUILD-COMMIT.txt
+          cat APK-SHA256SUMS.txt > BUILD-SHA256SUMS.txt
+          sha256sum TransVibe-CodeOnTheGo-source.zip BUILD-COMMIT.txt >> BUILD-SHA256SUMS.txt
+          sha256sum --check BUILD-SHA256SUMS.txt
       - name: Upload exactly two APKs and a source project ZIP
         uses: actions/upload-artifact@v4
         with:
@@ -181,6 +187,8 @@ jobs:
             app/build/outputs/apk/preview/*.apk
             app/build/outputs/apk/release/*.apk
             APK-SHA256SUMS.txt
+            BUILD-COMMIT.txt
+            BUILD-SHA256SUMS.txt
             TransVibe-CodeOnTheGo-source.zip
           if-no-files-found: error
           retention-days: 30

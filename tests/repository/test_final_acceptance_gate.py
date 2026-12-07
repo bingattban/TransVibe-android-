@@ -33,5 +33,21 @@ class FinalAcceptanceGate(unittest.TestCase):
         self.assertIn("gh pr merge", source)
         self.assertIn("--match-head-commit", source)
 
+    def test_device_bundle_checksums_include_source_and_build_commit(self):
+        source = (ROOT / ".github/workflows/android-ci.yml").read_text()
+        archive = source.index("git archive --format=zip")
+        verify_commit = source.index("assert z.comment == sys.argv[1].encode('ascii')", archive)
+        write_commit = source.index("git rev-parse HEAD > BUILD-COMMIT.txt", verify_commit)
+        combined = source.index("cat APK-SHA256SUMS.txt > BUILD-SHA256SUMS.txt", write_commit)
+        verify = source.index("sha256sum --check BUILD-SHA256SUMS.txt", combined)
+        upload = source.index("uses: actions/upload-artifact@v4", verify)
+        self.assertIn('python3 - "$(git rev-parse HEAD)"', source[archive:verify_commit])
+        self.assertIn("sha256sum TransVibe-CodeOnTheGo-source.zip BUILD-COMMIT.txt >> BUILD-SHA256SUMS.txt",
+                      source[combined:verify])
+        self.assertIn("            BUILD-COMMIT.txt\n", source[upload:])
+        self.assertIn("            BUILD-SHA256SUMS.txt\n", source[upload:])
+        self.assertIn("sha256sum \"$preview\" \"$release\" > APK-SHA256SUMS.txt", source[:archive])
+
+
 if __name__ == "__main__":
     unittest.main()
