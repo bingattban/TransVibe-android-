@@ -384,6 +384,7 @@ fun TransVibeNavGraph(
                         onBack = { navController.popBackStack() },
                         onOpenModels = { openSection(Routes.MODELS) },
                         onOpenTranslationPacks = { navController.navigate(Routes.TRANSLATION_PACKS) },
+                        onBenchmark = { navController.navigate(Routes.BENCHMARK) },
                         onAbout = { navController.navigate(Routes.ABOUT) { launchSingleTop = true } }
                     )
                 }

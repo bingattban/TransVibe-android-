@@ -1,10 +1,16 @@
 package com.transvibe.app.presentation.screens
 
 import android.app.Application
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,7 +23,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
@@ -27,11 +36,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,18 +51,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.transvibe.app.domain.ModelStatus
 import com.transvibe.app.models.ModelCatalog
 import com.transvibe.app.presentation.TransVibeViewModel
 import com.transvibe.app.presentation.components.DropdownChoice
 import com.transvibe.app.presentation.components.GlassCard
+import com.transvibe.app.presentation.components.MetadataBadge
 import com.transvibe.app.presentation.components.PrimaryActionButton
 import com.transvibe.app.presentation.components.ScreenHeroHeader
 import com.transvibe.app.presentation.components.SecondaryActionButton
 import com.transvibe.app.presentation.components.SegmentedPillSelector
 import com.transvibe.app.presentation.theme.LocalStatusColors
+import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProcessingSetupScreen(
     viewModel: TransVibeViewModel,
@@ -61,12 +77,25 @@ fun ProcessingSetupScreen(
     onStartProcessing: () -> Unit
 ) {
     val app = LocalContext.current.applicationContext as Application
+    val inspected by viewModel.inspectedMedia.collectAsState()
+    val selectedTrack by viewModel.selectedTrackIndex.collectAsState()
     val selectedModel by viewModel.selectedModel.collectAsState()
     val records by viewModel.modelRecords.collectAsState()
-    var sourceLang by remember { mutableStateOf("auto") }
-    var targetLang by remember { mutableStateOf("ar") }
+    var sourceLang by rememberSaveable { mutableStateOf("auto") }
+    var targetLang by rememberSaveable { mutableStateOf("ar") }
+    var requestedMediaUri by rememberSaveable { mutableStateOf<String?>(null) }
     val scheme = MaterialTheme.colorScheme
     val selectedReady = records[selectedModel.modelId]?.status == ModelStatus.READY
+    val mediaReady = inspected?.let { media ->
+        (requestedMediaUri == null || requestedMediaUri == media.uriString) &&
+            media.audioTracks.any { it.trackIndex == selectedTrack }
+    } == true
+    val pickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            requestedMediaUri = uri.toString()
+            viewModel.inspectSelectedVideo(app, uri)
+        }
+    }
 
     val sourceOptions = listOf(
         "auto" to (if (isArabic) "تلقائي (كشف لغة الفيديو)" else "Auto-detect"),
@@ -97,9 +126,9 @@ fun ProcessingSetupScreen(
         item {
             ScreenHeroHeader(
                 title = if (isArabic) "إعداد التفريغ والترجمة" else "Processing Setup",
-                subtitle = if (isArabic) "حدد اللغات ونموذج الذكاء الاصطناعي قبل البدء" else "Configure languages and AI model before starting",
+                subtitle = if (isArabic) "اختر الفيديو واللغات ونموذج الذكاء الاصطناعي ثم ابدأ" else "Select media, languages, and AI model to start",
                 icon = Icons.Rounded.Tune,
-                trailing = {
+                leading = {
                     IconButton(
                         onClick = onBack,
                         modifier = Modifier
@@ -117,7 +146,96 @@ fun ProcessingSetupScreen(
             )
         }
 
-        // Step 1: Source & Target Languages
+        // Step 1: Selected Media & Audio Track
+        item {
+            val media = inspected
+            val awaitingInspection = requestedMediaUri != null && requestedMediaUri != media?.uriString
+            GlassCard(highlighted = true) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    SetupWorkflowStepHeader(
+                        step = "1",
+                        icon = Icons.Rounded.VideoFile,
+                        title = if (isArabic) "ملف الوسائط والمسار الصوتي" else "Selected Media & Audio"
+                    )
+                    if (awaitingInspection) {
+                        Text(
+                            text = if (isArabic) "الملف الجديد غير جاهز بعد؛ اختره مجدداً إذا تعذر الفحص." else "New media is not ready yet; retry selection if inspection failed.",
+                            color = scheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    } else if (media == null) {
+                        Text(
+                            text = if (isArabic) "اختر ملف فيديو أو صوت محلي" else "Choose a local video or audio file",
+                            color = scheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    } else {
+                        Text(
+                            text = media.displayName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = scheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val totalSec = (media.durationUs / 1_000_000L).coerceAtLeast(0L)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            MetadataBadge(Icons.Rounded.Schedule, String.format(Locale.US, "%02d:%02d", totalSec / 60L, totalSec % 60L), highlighted = true)
+                            MetadataBadge(Icons.Rounded.Audiotrack, if (isArabic) "${media.audioTracks.size} مسارات صوتية" else "${media.audioTracks.size} audio tracks")
+                        }
+                        if (media.audioTracks.isEmpty()) {
+                            Text(
+                                text = if (isArabic) "لا يوجد مسار صوتي صالح للمعالجة." else "No audio track available.",
+                                color = scheme.error
+                            )
+                        } else {
+                            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.4f))
+                            Text(
+                                text = if (isArabic) "اختر المسار الصوتي المطلوب تفريغه" else "Choose Audio Track",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = scheme.onSurfaceVariant,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            media.audioTracks.forEach { track ->
+                                val isSelected = selectedTrack == track.trackIndex
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                        .clickable { viewModel.selectAudioTrack(track.trackIndex) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isSelected) scheme.primaryContainer.copy(alpha = 0.55f) else scheme.surfaceContainer,
+                                    border = BorderStroke(1.dp, if (isSelected) scheme.primary else scheme.outlineVariant.copy(alpha = 0.55f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        RadioButton(selected = isSelected, onClick = { viewModel.selectAudioTrack(track.trackIndex) })
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("#${track.trackIndex} • ${track.mimeType}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                                            Text("${track.sampleRateHz} Hz • ${track.channelCount}ch" + (track.language?.let { " • $it" } ?: ""), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    SecondaryActionButton(
+                        text = if (media == null) (if (isArabic) "اختيار الملف" else "Choose File") else (if (isArabic) "تغيير الملف" else "Change File"),
+                        onClick = { pickerLauncher.launch(arrayOf("video/*", "audio/*")) },
+                        icon = Icons.Rounded.VideoFile,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+
+        // Step 2: Source & Target Languages
         item {
             GlassCard {
                 Column(
@@ -127,7 +245,7 @@ fun ProcessingSetupScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     SetupWorkflowStepHeader(
-                        step = "1",
+                        step = "2",
                         icon = Icons.Rounded.Translate,
                         title = if (isArabic) "لغة الفيديو  •  لغة الترجمة" else "Source  •  Target Language"
                     )
@@ -175,7 +293,7 @@ fun ProcessingSetupScreen(
             }
         }
 
-        // Step 2: AI Model Selection
+        // Step 3: AI Model Selection
         item {
             GlassCard(highlighted = !selectedReady) {
                 Column(
@@ -185,7 +303,7 @@ fun ProcessingSetupScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     SetupWorkflowStepHeader(
-                        step = "2",
+                        step = "3",
                         icon = Icons.Rounded.AutoAwesome,
                         title = if (isArabic) "اختيار نموذج الذكاء الاصطناعي" else "AI Recognition Model"
                     )
@@ -240,8 +358,9 @@ fun ProcessingSetupScreen(
         item {
             PrimaryActionButton(
                 text = if (isArabic) "بدء المعالجة" else "Start Processing",
+                enabled = mediaReady && selectedReady,
                 onClick = {
-                    if (viewModel.startProcessing(app, sourceLang, targetLang)) {
+                    if (mediaReady && selectedReady && viewModel.startProcessing(app, sourceLang, targetLang)) {
                         onStartProcessing()
                     }
                 },
