@@ -297,6 +297,10 @@ class CoGoFoundationContract(unittest.TestCase):
                 inventory_old = "viewModelScope.launch { container.translationPackManager.refreshInventory() }"
                 self.assertEqual(original.count(inventory_new), 1)
                 original = original.replace(inventory_new, inventory_old, 1)
+                # PR #63: reverse only the exact additive subtitle-style delegate.
+                subtitle_style_addition = "    fun saveSubtitleStyle(\n        displayMode: String,\n        fontSizeSp: Float,\n        backgroundStyle: String,\n        backgroundOpacity: Float,\n        textColor: String,\n        alignment: String,\n        verticalPosition: Float\n    ) {\n        viewModelScope.launch {\n            container.preferences.saveSubtitleStyle(\n                displayMode = displayMode,\n                fontSizeSp = fontSizeSp,\n                backgroundStyle = backgroundStyle,\n                backgroundOpacity = backgroundOpacity,\n                textColor = textColor,\n                alignment = alignment,\n                verticalPosition = verticalPosition\n            )\n        }\n    }\n\n"
+                self.assertEqual(original.count(subtitle_style_addition), 1)
+                original = original.replace(subtitle_style_addition, '', 1)
                 self.assertEqual(hashlib.sha256(original.encode('utf-8')).hexdigest(),
                                  item['sha256'], 'Unexpected non-freeze changes in ViewModel')
                 continue

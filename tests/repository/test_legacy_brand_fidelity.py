@@ -35,12 +35,24 @@ class LegacyBrandFidelityTest(unittest.TestCase):
         self.assertIn("welcome_slogan", welcome)
         self.assertIn("welcome_title", welcome)
 
-    def test_legacy_cairo_theme_and_exact_palette(self):
+    def test_cairo_theme_and_owner_approved_palette(self):
         for weight in ("regular", "medium", "semibold", "bold", "extrabold"):
             self.assertTrue((RES / f"font/cairo_{weight}.ttf").exists())
         theme = source("app/src/main/java/com/transvibe/app/presentation/theme/TransVibeTheme.kt")
-        for code in ("0xFF090D16", "0xFF38BDF8", "0xFFFBBF24", "0xFF0284C7", "0xFFF8FAFC"):
-            self.assertIn(code, theme)
+        # PR #63: intentional canvas refinements; preserve branded cyan/gold.
+        for name, code in {
+            "DarkSurface": "0xFF070B14",
+            "DarkPrimary": "0xFF38BDF8",
+            "DarkTertiary": "0xFFFBBF24",
+            "LightPrimary": "0xFF0284C7",
+            "LightSurface": "0xFFEEF3F9",
+            "DarkOnSurface": "0xFFF8FAFC",
+        }.items():
+            self.assertIn(f"val {name} = Color({code})", theme)
+        self.assertIn("background = TransVibeColors.DarkSurface", theme)
+        self.assertIn("background = TransVibeColors.LightSurface", theme)
+        self.assertIn("onBackground = TransVibeColors.DarkOnSurface", theme)
+        self.assertIn("onBackground = TransVibeColors.LightOnSurface", theme)
         self.assertIn("CairoFontFamily", theme)
         self.assertIn("LocalStatusColors", theme)
 
