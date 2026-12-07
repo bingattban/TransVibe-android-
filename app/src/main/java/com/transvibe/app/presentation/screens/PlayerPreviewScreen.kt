@@ -106,6 +106,7 @@ import com.transvibe.app.presentation.components.ScrollablePillTabs
 import com.transvibe.app.presentation.components.SecondaryActionButton
 import com.transvibe.app.presentation.components.SegmentedPillSelector
 import com.transvibe.app.subtitles.SrtVttExporter
+import com.transvibe.app.subtitles.SavedCueIndex
 import com.transvibe.app.subtitles.SubtitleExportFileName
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
@@ -372,13 +373,13 @@ fun PlayerPreviewScreen(
         }
     }
 
+    val savedCueIndex = remember(currentCues, liveMode) {
+        if (liveMode) null else SavedCueIndex(currentCues)
+    }
     val activeCue = if (liveMode) {
         if (ProgressiveSeekPolicy.canUsePage(matchingLive, loadedCoverage, loadedRange, currentPosMs))
             findLiveCue(currentCues, currentPosMs * 1000L) else null
-    } else currentCues.firstOrNull {
-        val posUs = currentPosMs * 1000L
-        posUs in it.startUs..it.endUs
-    }
+    } else savedCueIndex?.find(currentPosMs * 1000L)
     val activeText = activeCue?.let { cue ->
         if (liveMode && displayMode != "original" && jobMeta?.targetLanguageSetting == "ar" &&
             cue.effectiveTranslation.isNullOrBlank()) "" else cueDisplayText(cue, displayMode)
@@ -1239,6 +1240,19 @@ private fun StudioExportAndDetailsTab(
                             modifier = Modifier.weight(1f)
                         )
                     }
+                    SecondaryActionButton(
+                        text = if (isArabic) "التحقق من جاهزية MP4" else "Check MP4 readiness",
+                        onClick = { viewModel.requestVideoBurnInCheck(jobId) },
+                        enabled = canExport,
+                        icon = Icons.Rounded.SaveAlt,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = if (isArabic) "دمج الترجمة داخل الفيديو غير متاح حاليًا؛ ملفات SRT وVTT متاحة."
+                        else "Video burn-in is not currently available; SRT and VTT export are available.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant
+                    )
                 }
             }
         }

@@ -22,6 +22,7 @@ import com.transvibe.app.domain.ModelStatus
 import com.transvibe.app.domain.ProcessingProgress
 import com.transvibe.app.domain.SubtitleCue
 import com.transvibe.app.media.FfmpegFallbackBridge
+import com.transvibe.app.subtitles.VideoBurnInPreflight
 import com.transvibe.app.models.ModelCatalog
 import com.transvibe.app.persistence.CueEditEntity
 import com.transvibe.app.persistence.FreezeRecordEntity
@@ -389,9 +390,21 @@ class TransVibeViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun requestVideoBurnInCheck() {
-        if (!FfmpegFallbackBridge.isAvailable()) {
-            _recoveryError.value = "NOT_SUPPORTED_YET: Optional FFmpegKit AAR is not bundled in app/libs/ for MP4 burn-in."
+    fun requestVideoBurnInCheck(jobId: String) {
+        val job = _activeJobEntity.value
+        val rejected = VideoBurnInPreflight.rejection(
+            requestedJobId = jobId,
+            loadedJobId = job?.jobId,
+            activeJobId = _activeJobId.value,
+            mediaUri = job?.mediaUriString,
+            durationUs = job?.durationUs ?: 0L,
+            completed = job?.state == "COMPLETED",
+            cues = _activeCues.value
+        )
+        _recoveryError.value = rejected ?: if (!FfmpegFallbackBridge.isAvailable()) {
+            "NOT_SUPPORTED_YET: Optional FFmpegKit AAR is not bundled in app/libs/ for MP4 burn-in."
+        } else {
+            "NOT_SUPPORTED_YET: MP4 renderer has not been integrated and verified."
         }
     }
 

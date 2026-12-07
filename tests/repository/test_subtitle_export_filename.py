@@ -10,7 +10,13 @@ class SubtitleExportFilename(unittest.TestCase):
         self.assertIn("activeJobId == jobId && cues.isNotEmpty()", s)
         self.assertIn("srtLauncher.launch(SubtitleExportFileName.fromMediaTitle(it.mediaTitle, asVtt = false))", s)
         self.assertIn("vttLauncher.launch(SubtitleExportFileName.fromMediaTitle(it.mediaTitle, asVtt = true))", s)
-        self.assertEqual(s.count("enabled = canExport"), 2)
+        # Both subtitle SAF buttons and the new readiness-only MP4 check must be job-gated.
+        self.assertEqual(s.count("enabled = canExport"), 3)
+        for action in ('srtLauncher.launch(', 'vttLauncher.launch(',
+                       'viewModel.requestVideoBurnInCheck(jobId)'):
+            start = s.index(action)
+            end = s.index("modifier = Modifier.weight(1f)", start)
+            self.assertIn("enabled = canExport", s[start:end])
         self.assertEqual(s.count("viewModel.activeJobEntity.value?.jobId == jobId"), 2)
         self.assertNotIn('launch("transvibe.srt")', s)
         self.assertNotIn('launch("transvibe.vtt")', s)
