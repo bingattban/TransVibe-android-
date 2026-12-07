@@ -1,6 +1,8 @@
 package com.transvibe.app.presentation.screens
 
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
@@ -30,10 +32,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -85,8 +90,10 @@ import com.transvibe.app.presentation.TransVibeViewModel
 import com.transvibe.app.presentation.components.GlassCard
 import com.transvibe.app.presentation.components.ScreenHeroHeader
 import com.transvibe.app.presentation.components.ScrollablePillTabs
+import com.transvibe.app.presentation.components.SecondaryActionButton
 import com.transvibe.app.presentation.components.SegmentedPillSelector
 import com.transvibe.app.subtitles.SrtVttExporter
+import com.transvibe.app.subtitles.SubtitleExportFileName
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -120,17 +127,56 @@ fun PlayerPreviewScreen(
     val mediaUriString = previewMediaUriForJob(jobId, jobMeta?.jobId, jobMeta?.mediaUriString)
     val currentCues = if (mediaUriString == null) emptyList() else if (liveMode) liveCues else cues
     var currentPosMs by remember { mutableLongStateOf(0L) }
-    var activeTab by rememberSaveable { mutableIntStateOf(0) }
+    var activeTab by rememberSaveable(jobId, liveMode) { mutableIntStateOf(0) }
     var editingCue by remember { mutableStateOf<SubtitleCue?>(null) }
 
     // Studio Subtitle Display Controls
     var displayMode by rememberSaveable { mutableStateOf("translated") }
     var fontSizeSp by rememberSaveable { mutableFloatStateOf(17f) }
     var backgroundStyle by rememberSaveable { mutableStateOf("compact") }
-    var backgroundOpacity by rememberSaveable { mutableFloatStateOf(0.75f) }
+    var backgroundOpacity by rememberSaveable { mutableFloatStateOf(0.72f) }
     var textColorKey by rememberSaveable { mutableStateOf("white") }
     var verticalPosition by rememberSaveable { mutableFloatStateOf(0.86f) }
     var alignmentKey by rememberSaveable { mutableStateOf("center") }
+
+    // Restore saved style before enabling persistence; never overwrite it with defaults on launch.
+    val userPrefs by viewModel.preferences.collectAsState(initial = null)
+    var prefsHydrated by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(userPrefs) {
+        val p = userPrefs ?: return@LaunchedEffect
+        if (!prefsHydrated) {
+            displayMode = p.subtitleDisplayMode
+            fontSizeSp = p.subtitleFontSizeSp
+            backgroundStyle = p.subtitleBackgroundStyle
+            backgroundOpacity = p.subtitleBackgroundOpacity
+            textColorKey = p.subtitleTextColor
+            alignmentKey = p.subtitleAlignment
+            verticalPosition = p.subtitleVerticalPosition
+            prefsHydrated = true
+        }
+    }
+    LaunchedEffect(prefsHydrated, userPrefs, displayMode, fontSizeSp, backgroundStyle,
+        backgroundOpacity, textColorKey, alignmentKey, verticalPosition) {
+        val p = userPrefs ?: return@LaunchedEffect
+        if (!prefsHydrated) return@LaunchedEffect
+        if (p.subtitleDisplayMode == displayMode &&
+            p.subtitleFontSizeSp == fontSizeSp &&
+            p.subtitleBackgroundStyle == backgroundStyle &&
+            p.subtitleBackgroundOpacity == backgroundOpacity &&
+            p.subtitleTextColor == textColorKey &&
+            p.subtitleAlignment == alignmentKey &&
+            p.subtitleVerticalPosition == verticalPosition) return@LaunchedEffect
+        delay(250L)
+        viewModel.saveSubtitleStyle(
+            displayMode = displayMode,
+            fontSizeSp = fontSizeSp,
+            backgroundStyle = backgroundStyle,
+            backgroundOpacity = backgroundOpacity,
+            textColor = textColorKey,
+            alignment = alignmentKey,
+            verticalPosition = verticalPosition
+        )
+    }
 
     val scheme = MaterialTheme.colorScheme
 
@@ -305,7 +351,7 @@ fun PlayerPreviewScreen(
             subtitle = jobMeta?.let { "${it.actualModelId} • ${it.targetLanguageSetting.uppercase()}" }
                 ?: (if (isArabic) "عرض الفيديو مع الترجمة المتزامنة" else "Video with timed subtitles"),
             icon = Icons.Rounded.PlayCircle,
-            trailing = {
+            leading = {
                 IconButton(
                     onClick = onBack,
                     modifier = Modifier
@@ -484,7 +530,7 @@ fun PlayerPreviewScreen(
                     if (isArabic) "ترجمات المقطع الحالي" else "Nearby Subtitles"
                 } else if (isArabic) "جميع الترجمات" else "All Subtitles"),
                 "1" to (if (isArabic) "مظهر الترجمة" else "Subtitle Style")
-            ),
+            ) + if (liveMode) emptyList() else listOf("2" to (if (isArabic) "التصدير والتفاصيل" else "Export & Details")),
             selected = activeTab.toString(),
             onSelected = { activeTab = it.toIntOrNull() ?: 0 }
         )
@@ -496,11 +542,21 @@ fun PlayerPreviewScreen(
                     active = activeCue,
                     displayMode = displayMode,
                     isArabic = isArabic,
+                    canEdit = !liveMode,
                     onSeek = {
                         if (liveMode) requestLiveSeek(it.startUs / 1000L)
                         else player.seekTo(it.startUs / 1000L)
                     },
-                    onEdit = { if (!liveMode) editingCue = it }
+                    onEdit = { if (!liveMode && viewModel.activeJobId.value == jobId &&
+                        viewModel.activeJobEntity.value?.jobId == jobId) editingCue = it }
+                )
+            } else if (activeTab == 2 && !liveMode) {
+                StudioExportAndDetailsTab(
+                    jobId = jobId,
+                    cuesCount = currentCues.size,
+                    jobMeta = jobMeta,
+                    viewModel = viewModel,
+                    isArabic = isArabic
                 )
             } else {
                 LazyColumn(
@@ -629,7 +685,10 @@ fun PlayerPreviewScreen(
             isArabic = isArabic,
             onDismiss = { editingCue = null },
             onSave = { orig, trans ->
-                viewModel.editCue(cue.cueId, orig, trans)
+                if (!liveMode && viewModel.activeJobId.value == jobId &&
+                    viewModel.activeJobEntity.value?.jobId == jobId) {
+                    viewModel.editCue(cue.cueId, orig, trans)
+                }
                 editingCue = null
             }
         )
@@ -642,20 +701,40 @@ private fun StudioSubtitleTimeline(
     active: SubtitleCue?,
     displayMode: String,
     isArabic: Boolean,
+    canEdit: Boolean,
     onSeek: (SubtitleCue) -> Unit,
     onEdit: (SubtitleCue) -> Unit
 ) {
     val listState = rememberLazyListState()
     val scheme = MaterialTheme.colorScheme
-    LaunchedEffect(active?.cueId, cues) {
-        val index = cues.indexOfFirst { it.cueId == active?.cueId }
-        if (index >= 0) listState.animateScrollToItem(index)
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val visibleCues = remember(cues, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isBlank()) cues else cues.filter {
+            it.effectiveOriginal.contains(q, ignoreCase = true) ||
+                it.effectiveTranslation.orEmpty().contains(q, ignoreCase = true)
+        }
+    }
+    LaunchedEffect(active?.cueId, visibleCues, searchQuery) {
+        if (searchQuery.isBlank()) {
+            val index = visibleCues.indexOfFirst { it.cueId == active?.cueId }
+            if (index >= 0) listState.animateScrollToItem(index)
+        }
     }
 
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            singleLine = true,
+            placeholder = { Text(if (isArabic) "بحث في الترجمة..." else "Search subtitles...") },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
         if (active != null) {
             GlassCard(highlighted = true) {
                 Row(
@@ -683,6 +762,7 @@ private fun StudioSubtitleTimeline(
                         )
                     }
                     OutlinedButton(
+                        enabled = canEdit,
                         onClick = { onEdit(active) },
                         shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
@@ -706,7 +786,10 @@ private fun StudioSubtitleTimeline(
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(cues, key = { it.cueId }) { cue ->
+                if (visibleCues.isEmpty()) {
+                    item { Text(if (isArabic) "لا توجد مقاطع مطابقة" else "No matching subtitles", color = scheme.onSurfaceVariant) }
+                }
+                items(visibleCues, key = { it.cueId }) { cue ->
                     val isActive = cue.cueId == active?.cueId
                     Surface(
                         onClick = { onSeek(cue) },
@@ -736,6 +819,7 @@ private fun StudioSubtitleTimeline(
                                     color = if (isActive) scheme.primary else scheme.onSurfaceVariant
                                 )
                                 IconButton(
+                                    enabled = canEdit,
                                     onClick = { onEdit(cue) },
                                     modifier = Modifier.size(28.dp)
                                 ) {
@@ -965,4 +1049,98 @@ private fun studioContentDirection(text: String): LayoutDirection {
         }
     }
     return LayoutDirection.Ltr
+}
+
+
+@Composable
+private fun StudioExportAndDetailsTab(
+    jobId: String,
+    cuesCount: Int,
+    jobMeta: com.transvibe.app.persistence.JobEntity?,
+    viewModel: TransVibeViewModel,
+    isArabic: Boolean
+) {
+    val scheme = MaterialTheme.colorScheme
+    var bilingualExport by rememberSaveable(jobId) { mutableStateOf(false) }
+    val activeJobId by viewModel.activeJobId.collectAsState()
+    val exportMedia = jobMeta?.takeIf { it.jobId == jobId }
+    val canExport = exportMedia != null && activeJobId == jobId && cuesCount > 0
+
+    val srtLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-subrip")) { uri ->
+        if (uri != null && viewModel.activeJobId.value == jobId &&
+            viewModel.activeJobEntity.value?.jobId == jobId && viewModel.activeCues.value.isNotEmpty()) {
+            viewModel.exportSubtitles(uri, asVtt = false, bilingual = bilingualExport)
+        }
+    }
+    val vttLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/vtt")) { uri ->
+        if (uri != null && viewModel.activeJobId.value == jobId &&
+            viewModel.activeJobEntity.value?.jobId == jobId && viewModel.activeCues.value.isNotEmpty()) {
+            viewModel.exportSubtitles(uri, asVtt = true, bilingual = bilingualExport)
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            GlassCard {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = if (isArabic) "تصدير ملفات الترجمة" else "Export Subtitles",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = scheme.onSurface
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = bilingualExport, onCheckedChange = { bilingualExport = it })
+                        Text(if (isArabic) "تصدير ثنائي اللغة (الأصلي + المترجم)" else "Bilingual export (Original + Translated)")
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SecondaryActionButton(
+                            text = "SRT",
+                            onClick = {
+                                exportMedia?.takeIf { canExport }?.let {
+                                    srtLauncher.launch(SubtitleExportFileName.fromMediaTitle(it.mediaTitle, asVtt = false))
+                                }
+                            },
+                            enabled = canExport,
+                            icon = Icons.Rounded.SaveAlt,
+                            modifier = Modifier.weight(1f)
+                        )
+                        SecondaryActionButton(
+                            text = "VTT",
+                            onClick = {
+                                exportMedia?.takeIf { canExport }?.let {
+                                    vttLauncher.launch(SubtitleExportFileName.fromMediaTitle(it.mediaTitle, asVtt = true))
+                                }
+                            },
+                            enabled = canExport,
+                            icon = Icons.Rounded.SaveAlt,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+        exportMedia?.let { meta ->
+            item {
+                GlassCard {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(if (isArabic) "تفاصيل المشروع" else "Project Details", fontWeight = FontWeight.Bold)
+                        Text((if (isArabic) "عدد المقاطع: " else "Cues: ") + cuesCount)
+                        Text((if (isArabic) "المحرك: " else "Engine: ") + meta.actualEngineId)
+                        Text((if (isArabic) "النموذج: " else "Model: ") + meta.actualModelId)
+                    }
+                }
+            }
+        }
+    }
 }
