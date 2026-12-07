@@ -297,9 +297,10 @@ fun TransVibeNavGraph(
                         viewModel = viewModel,
                         isArabic = isArabic,
                         onBack = { navController.popBackStack() },
-                        onOpenModels = { openSection(Routes.MODELS) },
-                        onOpenTranslationPacks = { navController.navigate(Routes.TRANSLATION_PACKS) },
-                        onStartProcessing = { navController.navigate(Routes.PROCESSING) }
+                        // Keep the setup entry and its saved media/language choices on the stack.
+                        onOpenModels = { navController.navigate(Routes.MODELS) { launchSingleTop = true } },
+                        onOpenTranslationPacks = { navController.navigate(Routes.TRANSLATION_PACKS) { launchSingleTop = true } },
+                        onStartProcessing = { navController.navigate(Routes.PROCESSING) { launchSingleTop = true } }
                     )
                 }
                 composable(Routes.PROCESSING) {
