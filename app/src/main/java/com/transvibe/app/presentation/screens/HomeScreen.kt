@@ -58,6 +58,7 @@ import com.transvibe.app.BuildConfig
 import com.transvibe.app.domain.JobState
 import com.transvibe.app.domain.ModelStatus
 import com.transvibe.app.domain.ProcessingProgress
+import com.transvibe.app.models.ModelCatalog
 import com.transvibe.app.nativebridge.WhisperNativeBridge
 import com.transvibe.app.persistence.JobEntity
 import com.transvibe.app.presentation.TransVibeViewModel
@@ -67,6 +68,7 @@ import com.transvibe.app.presentation.components.PrimaryActionButton
 import com.transvibe.app.presentation.components.ScreenHeroHeader
 import com.transvibe.app.presentation.components.SecondaryActionButton
 import com.transvibe.app.presentation.components.StatusPill
+import com.transvibe.app.presentation.components.VideoThumbnailBox
 import com.transvibe.app.presentation.theme.LocalStatusColors
 import java.util.Locale
 
@@ -175,7 +177,7 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     SecondaryActionButton(
-                        text = if (isArabic) "النماذج ($readyCount/7)" else "Models ($readyCount/7)",
+                        text = if (isArabic) "النماذج ($readyCount/${ModelCatalog.ALL.size})" else "Models ($readyCount/${ModelCatalog.ALL.size})",
                         onClick = onModels,
                         icon = Icons.Rounded.Tune,
                         modifier = Modifier.weight(1f)
@@ -305,8 +307,8 @@ private fun ReadinessHeroCard(
                 )
                 Text(
                     text = if (resourcesReady) {
-                        if (isArabic) "النماذج المثبتة: $readyCount من 7 — المحرك الأصلي متصل"
-                        else "$readyCount of 7 models ready — native engine active"
+                        if (isArabic) "النماذج المثبتة: $readyCount من ${ModelCatalog.ALL.size} — المحرك الأصلي متصل"
+                        else "$readyCount of ${ModelCatalog.ALL.size} models ready — native engine active"
                     } else {
                         if (isArabic) "ثبّت نموذج تعرف صوتي واحد على الأقل من مكتبة النماذج"
                         else "Install at least one ASR model from the Model Library"
@@ -472,24 +474,11 @@ private fun HomeRecentJobCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .background(
-                        Brush.radialGradient(
-                            listOf(scheme.primary.copy(alpha = 0.25f), scheme.primaryContainer)
-                        ),
-                        RoundedCornerShape(13.dp)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.VideoFile,
-                    contentDescription = null,
-                    tint = scheme.primary,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
+            VideoThumbnailBox(
+                mediaUriString = job.mediaUriString,
+                size = 44.dp,
+                cornerRadius = 13.dp
+            )
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(5.dp)

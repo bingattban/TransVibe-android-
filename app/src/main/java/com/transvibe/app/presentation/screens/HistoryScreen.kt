@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,12 +32,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,6 +49,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,7 +62,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,6 +76,7 @@ import com.transvibe.app.presentation.components.MetadataBadge
 import com.transvibe.app.presentation.components.ScreenHeroHeader
 import com.transvibe.app.presentation.components.ScrollablePillTabs
 import com.transvibe.app.presentation.components.StatusPill
+import com.transvibe.app.presentation.components.VideoThumbnailBox
 import com.transvibe.app.presentation.theme.LocalStatusColors
 
 @Composable
@@ -87,13 +91,20 @@ fun HistoryScreen(
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var pendingDelete by remember { mutableStateOf<Set<String>?>(null) }
     var filter by remember { mutableIntStateOf(0) }
+    var searchQuery by remember { mutableStateOf("") }
 
-    val filtered = remember(jobs, filter) {
-        when (filter) {
+    val filtered = remember(jobs, filter, searchQuery) {
+        val byStatus = when (filter) {
             1 -> jobs.filter { it.state == JobState.COMPLETED.name }
             2 -> jobs.filter { it.state in setOf(JobState.CANCELLED.name, JobState.INTERRUPTED_RECOVERABLE.name) }
             3 -> jobs.filter { it.state == JobState.FAILED.name }
             else -> jobs
+        }
+        val q = searchQuery.trim()
+        if (q.isBlank()) byStatus
+        else byStatus.filter {
+            it.mediaTitle.contains(q, ignoreCase = true) ||
+                it.actualModelId.contains(q, ignoreCase = true)
         }
     }
 
@@ -114,6 +125,7 @@ fun HistoryScreen(
         val ids = pendingDelete.orEmpty()
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = {
                 Text(
                     text = if (isArabic) "تأكيد الحذف" else "Confirm Deletion",
@@ -161,16 +173,16 @@ fun HistoryScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            val isAllSelected = jobs.isNotEmpty() && selected.size == jobs.size
+            val isAllSelected = filtered.isNotEmpty() && filtered.all { it.jobId in selected }
             ScreenHeroHeader(
                 title = if (isArabic) "المشاريع والسجل" else "Projects & History",
                 subtitle = if (isArabic) "الملفات المعالجة والنتائج المحفوظة" else "Saved processing jobs & results",
                 icon = Icons.Rounded.History,
-                trailing = if (jobs.isNotEmpty()) {
+                trailing = if (filtered.isNotEmpty()) {
                     {
                         OutlinedButton(
                             onClick = {
-                                selected = if (isAllSelected) emptySet() else jobs.mapTo(linkedSetOf()) { it.jobId }
+                                selected = if (isAllSelected) emptySet() else filtered.mapTo(linkedSetOf()) { it.jobId }
                             },
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
@@ -192,11 +204,41 @@ fun HistoryScreen(
             )
         }
 
+        if (jobs.isNotEmpty()) {
+            item {
+                val scheme = MaterialTheme.colorScheme
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it; selected = emptySet() },
+                    singleLine = true,
+                    placeholder = {
+                        Text(
+                            text = if (isArabic) "ابحث باسم الفيديو أو النموذج..." else "Search by video or model...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.Search, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(18.dp))
+                    },
+                    trailingIcon = if (searchQuery.isNotEmpty()) {
+                        {
+                            IconButton(onClick = { searchQuery = ""; selected = emptySet() }) {
+                                Icon(Icons.Rounded.Close, contentDescription = if (isArabic) "مسح البحث" else "Clear search", tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    } else null,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
         item {
             ScrollablePillTabs(
                 tabs = filterOptions,
                 selected = filter.toString(),
-                onSelected = { filter = it.toIntOrNull() ?: 0 }
+                onSelected = { filter = it.toIntOrNull() ?: 0; selected = emptySet() }
             )
         }
 
@@ -264,7 +306,7 @@ fun HistoryScreen(
                         subtitle = if (jobs.isEmpty()) {
                             if (isArabic) "ابدأ بمعالجة أول فيديو وستظهر نتائجه هنا تلقائياً." else "Process your first video and it will appear here."
                         } else {
-                            if (isArabic) "جرّب اختيار تصنيف آخر لعرض المشاريع." else "Try another status filter to view projects."
+                            if (isArabic) "جرّب تغيير البحث أو التصنيف لعرض المشاريع." else "Try another search or status filter to view projects."
                         }
                     )
                 }
@@ -324,28 +366,18 @@ private fun HistoryJobCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onOpen),
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .background(
-                            Brush.radialGradient(
-                                listOf(scheme.primary.copy(alpha = 0.28f), scheme.primaryContainer)
-                            ),
-                            RoundedCornerShape(14.dp)
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.VideoFile,
-                        contentDescription = null,
-                        tint = scheme.primary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+                VideoThumbnailBox(
+                    mediaUriString = job.mediaUriString,
+                    size = 48.dp,
+                    cornerRadius = 14.dp
+                )
 
                 Column(
                     modifier = Modifier.weight(1f),
