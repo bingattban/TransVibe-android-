@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -40,19 +41,24 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -85,7 +91,9 @@ import com.transvibe.app.presentation.screens.SettingsScreen
 import com.transvibe.app.presentation.screens.TranslationPacksScreen
 import com.transvibe.app.presentation.screens.VideoPickerScreen
 import com.transvibe.app.presentation.screens.WelcomeScreen
+import com.transvibe.app.presentation.components.LocalAppSnackbar
 import com.transvibe.app.presentation.theme.TransVibeBackground
+import kotlinx.coroutines.launch
 
 object Routes {
     const val WELCOME = "welcome"
@@ -119,6 +127,8 @@ fun TransVibeNavGraph(
     val currentRoute = backStack?.destination?.route
     val activity = LocalContext.current as? Activity
     var showExitConfirmation by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
 
     val activeProcessing = progress?.state in setOf(
         JobState.CREATED,
@@ -155,6 +165,7 @@ fun TransVibeNavGraph(
     if (showExitConfirmation) {
         AlertDialog(
             onDismissRequest = { showExitConfirmation = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = {
                 Text(
                     text = if (isArabic) "تأكيد الخروج" else "Exit TransVibe?",
@@ -180,9 +191,19 @@ fun TransVibeNavGraph(
         )
     }
 
+    CompositionLocalProvider(
+        LocalAppSnackbar provides { message ->
+            snackbarScope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar(message)
+            }
+        }
+    ) {
     TransVibeBackground {
         Scaffold(
             containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onBackground,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
                 AnimatedVisibility(
                     visible = currentRoute in topLevelRoutes,
@@ -375,6 +396,7 @@ fun TransVibeNavGraph(
             }
         }
     }
+    }
 
     errorMsg?.let { msg ->
         RecoveryDialog(
@@ -393,15 +415,20 @@ private fun TransVibeBottomNavigation(
     onNavigate: (String) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.background.luminance() < 0.5f
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 10.dp),
         shape = RoundedCornerShape(26.dp),
-        color = scheme.surfaceContainer,
+        color = if (isDark) scheme.surfaceContainerHigh else scheme.surfaceContainerLow,
         tonalElevation = 4.dp,
-        shadowElevation = 6.dp,
-        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.55f))
+        shadowElevation = 8.dp,
+        border = BorderStroke(
+            1.dp,
+            if (isDark) scheme.primary.copy(alpha = 0.22f) else scheme.outlineVariant.copy(alpha = 0.85f)
+        )
     ) {
         Row(
             modifier = Modifier
