@@ -74,7 +74,7 @@ fun TranslationPacksScreen(
                 title = if (isArabic) "حزم الترجمة" else "Translation Packs",
                 subtitle = if (isArabic) "إدارة حزم الترجمة المحلية (ML Kit)" else "Manage on-device translation packs (ML Kit)",
                 icon = Icons.Rounded.Translate,
-                trailing = {
+                leading = {
                     IconButton(
                         onClick = onBack,
                         modifier = Modifier
@@ -203,7 +203,7 @@ internal fun TranslationPacksListContent(
                                             text = if (isArabic) "أساسية" else "CORE",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.ExtraBold,
-                                            color = scheme.primary,
+                                            color = scheme.onPrimaryContainer,
                                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                         )
                                     }
