@@ -207,7 +207,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$PR_NUMBER" ]; then
-            PR_NUMBER="$(gh pr list -R "$GITHUB_REPOSITORY" --head "$GITHUB_REF_NAME" --base main --state open --json number --jq '.[0].number // empty')"
+            PR_NUMBER="$(gh pr list -R "$GITHUB_REPOSITORY" --head "$GITHUB_REF_NAME" --base main --state all --json number,headRefOid --jq "map(select(.headRefOid == \"$EXPECTED_SHA\")) | .[0].number // empty")"
           fi
           test -n "$PR_NUMBER" || { echo "::error::No open matching PR"; exit 1; }
           pr="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")"
@@ -215,6 +215,14 @@ jobs:
           test "$(jq -r .head.repo.full_name <<< "$pr")" = "$GITHUB_REPOSITORY"
           test "$(jq -r .base.ref <<< "$pr")" = main
           test "$(jq -r .draft <<< "$pr")" = false
-          gh pr merge "$PR_NUMBER" -R "$GITHUB_REPOSITORY" --squash --match-head-commit "$EXPECTED_SHA"
+          if [ "$(jq -r .merged <<< "$pr")" != true ]; then
+            gh pr merge "$PR_NUMBER" -R "$GITHUB_REPOSITORY" --squash --match-head-commit "$EXPECTED_SHA"
+          fi
+          pr="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")"
+          test "$(jq -r .merged <<< "$pr")" = true
+          test "$(jq -r .head.sha <<< "$pr")" = "$EXPECTED_SHA"
+          merged_sha="$(jq -r '.merge_commit_sha // empty' <<< "$pr")"
+          test -n "$merged_sha"
+          echo "MERGED_MAIN_SHA=$merged_sha" >> "$GITHUB_ENV"
       - name: Trigger post-merge build against merged main SHA
-        run: gh workflow run android-ci.yml -R "$GITHUB_REPOSITORY" --ref main
+        run: bash tools/dispatch_post_merge_build.sh
