@@ -66,7 +66,9 @@ fun ModelDetailsScreen(
     modelId: String,
     viewModel: TransVibeViewModel,
     isArabic: Boolean,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    inSheet: Boolean = false,
+    onOpenFullScreen: (() -> Unit)? = null
 ) {
     val model = ModelCatalog.findById(modelId) ?: return
     val records by viewModel.modelRecords.collectAsState()
@@ -108,7 +110,7 @@ fun ModelDetailsScreen(
                 title = if (isArabic) model.displayNameAr else model.displayNameEn,
                 subtitle = model.physicalFileName,
                 icon = Icons.Rounded.Tune,
-                trailing = {
+                leading = {
                     IconButton(
                         onClick = onBack,
                         modifier = Modifier
@@ -118,12 +120,21 @@ fun ModelDetailsScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = if (isArabic) "رجوع" else "Back",
+                            contentDescription = if (inSheet) (if (isArabic) "إغلاق" else "Close") else (if (isArabic) "رجوع" else "Back"),
                             tint = scheme.onSurface
                         )
                     }
                 }
             )
+        }
+        if (inSheet && onOpenFullScreen != null) {
+            item {
+                SecondaryActionButton(
+                    text = if (isArabic) "عرض التفاصيل بملء الشاشة" else "Open full details",
+                    onClick = onOpenFullScreen,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
 
         item {
@@ -259,6 +270,7 @@ fun ModelDetailsScreen(
     if (showDownloadDialog) {
         AlertDialog(
             onDismissRequest = { showDownloadDialog = false },
+            containerColor = scheme.surfaceContainerHigh,
             title = {
                 Text(
                     text = if (isArabic) "تنزيل النموذج (HTTPS)" else "HTTPS Model Download",
@@ -294,6 +306,7 @@ fun ModelDetailsScreen(
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
+            containerColor = scheme.surfaceContainerHigh,
             title = {
                 Text(
                     text = if (isArabic) "تأكيد الحذف" else "Confirm Delete",
@@ -323,6 +336,25 @@ fun ModelDetailsScreen(
             shape = RoundedCornerShape(24.dp)
         )
     }
+}
+
+/** Reuse the existing lifecycle controls for the owner's library sheet. */
+@Composable
+internal fun ModelDetailsSheetContent(
+    modelId: String,
+    viewModel: TransVibeViewModel,
+    isArabic: Boolean,
+    onDismiss: () -> Unit,
+    onOpenFullScreen: () -> Unit
+) {
+    ModelDetailsScreen(
+        modelId = modelId,
+        viewModel = viewModel,
+        isArabic = isArabic,
+        onBack = onDismiss,
+        inSheet = true,
+        onOpenFullScreen = onOpenFullScreen
+    )
 }
 
 @Composable

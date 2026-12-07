@@ -24,12 +24,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,6 +60,7 @@ import com.transvibe.app.domain.ModelStatus
 import com.transvibe.app.models.ModelCatalog
 import com.transvibe.app.presentation.TransVibeViewModel
 import com.transvibe.app.presentation.components.GlassCard
+import com.transvibe.app.presentation.components.LocalAppSnackbar
 import com.transvibe.app.presentation.components.MetadataBadge
 import com.transvibe.app.presentation.components.ScreenHeroHeader
 import com.transvibe.app.presentation.components.ScrollablePillTabs
@@ -63,6 +69,7 @@ import com.transvibe.app.presentation.components.StatusPill
 import com.transvibe.app.presentation.theme.LocalStatusColors
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ModelLibraryScreen(
     viewModel: TransVibeViewModel,
@@ -70,6 +77,7 @@ fun ModelLibraryScreen(
     onBack: () -> Unit,
     onModelClick: (String) -> Unit
 ) {
+    val showSnackbar = LocalAppSnackbar.current
     val records by viewModel.modelRecords.collectAsState()
     val selectedModel by viewModel.selectedModel.collectAsState()
     val transferMsg by viewModel.modelTransferProgress.collectAsState()
@@ -79,6 +87,7 @@ fun ModelLibraryScreen(
         if (uri != null) viewModel.installVadModel(uri)
     }
     var section by rememberSaveable { mutableIntStateOf(0) }
+    var inspectedModelId by rememberSaveable { mutableStateOf<String?>(null) }
 
     val sections = listOf(
         "0" to "Whisper",
@@ -102,7 +111,7 @@ fun ModelLibraryScreen(
         ) {
             ScreenHeroHeader(
                 title = if (isArabic) "إدارة النماذج" else "Model Manager",
-                subtitle = if (isArabic) "النماذج الثمانية المدعومة وحزم الترجمة المحلية" else "Manage the 8 supported models & translation packs",
+                subtitle = if (isArabic) "النماذج المعتمدة (${ModelCatalog.ALL.size}) وحزم الترجمة المحلية" else "Manage ${ModelCatalog.ALL.size} supported models & translation packs",
                 icon = Icons.Rounded.Tune
             )
 
@@ -157,8 +166,13 @@ fun ModelLibraryScreen(
                 records = records,
                 selectedModelId = selectedModel.modelId,
                 isArabic = isArabic,
-                onActivate = { viewModel.selectModel(it) },
-                onOpenDetails = onModelClick
+                onActivate = {
+                    if (records[it.modelId]?.status == ModelStatus.READY) {
+                        viewModel.selectModel(it)
+                        showSnackbar(if (isArabic) "تم تفعيل ${it.displayNameAr}" else "Activated ${it.displayNameEn}")
+                    }
+                },
+                onOpenDetails = { inspectedModelId = it }
             )
             1 -> ModelCategoryList(
                 title = if (isArabic) "نماذج Moonshine" else "Moonshine Models",
@@ -167,8 +181,13 @@ fun ModelLibraryScreen(
                 records = records,
                 selectedModelId = selectedModel.modelId,
                 isArabic = isArabic,
-                onActivate = { viewModel.selectModel(it) },
-                onOpenDetails = onModelClick
+                onActivate = {
+                    if (records[it.modelId]?.status == ModelStatus.READY) {
+                        viewModel.selectModel(it)
+                        showSnackbar(if (isArabic) "تم تفعيل ${it.displayNameAr}" else "Activated ${it.displayNameEn}")
+                    }
+                },
+                onOpenDetails = { inspectedModelId = it }
             )
             2 -> ModelCategoryList(
                 title = if (isArabic) "نماذج SenseVoice" else "SenseVoice Models",
@@ -177,8 +196,13 @@ fun ModelLibraryScreen(
                 records = records,
                 selectedModelId = selectedModel.modelId,
                 isArabic = isArabic,
-                onActivate = { viewModel.selectModel(it) },
-                onOpenDetails = onModelClick
+                onActivate = {
+                    if (records[it.modelId]?.status == ModelStatus.READY) {
+                        viewModel.selectModel(it)
+                        showSnackbar(if (isArabic) "تم تفعيل ${it.displayNameAr}" else "Activated ${it.displayNameEn}")
+                    }
+                },
+                onOpenDetails = { inspectedModelId = it }
             )
             4 -> LazyColumn(
                 contentPadding = PaddingValues(16.dp),
@@ -210,6 +234,26 @@ fun ModelLibraryScreen(
                 onRetryPending = { viewModel.retryPendingTranslationPacks() },
                 onDownload = { viewModel.downloadTranslationPack(it) },
                 onDelete = { viewModel.deleteTranslationPack(it) }
+            )
+        }
+    }
+
+    inspectedModelId?.let { activeModelId ->
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { inspectedModelId = null },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ) {
+            ModelDetailsSheetContent(
+                modelId = activeModelId,
+                viewModel = viewModel,
+                isArabic = isArabic,
+                onDismiss = { inspectedModelId = null },
+                onOpenFullScreen = {
+                    inspectedModelId = null
+                    onModelClick(activeModelId)
+                }
             )
         }
     }
@@ -345,18 +389,22 @@ private fun ModelCategoryList(
                         }
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(scheme.surfaceContainer.copy(alpha = 0.7f))
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (isArabic) "اضغط لإدارة النموذج (استيراد، تنزيل، تحقق، تصدير، حذف)" else "Tap to manage model (import, download, verify, export, delete)",
+                            text = if (isArabic) "إدارة النموذج والتفاصيل" else "Manage model & details",
                             style = MaterialTheme.typography.labelMedium,
-                            color = scheme.onSurfaceVariant,
-                            fontWeight = FontWeight.Medium
+                            color = scheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = scheme.primary,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
