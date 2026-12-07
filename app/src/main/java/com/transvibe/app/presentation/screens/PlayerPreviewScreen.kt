@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material3.AlertDialog
@@ -791,6 +792,7 @@ private fun StudioSubtitleTimeline(
     val listState = rememberLazyListState()
     val scheme = MaterialTheme.colorScheme
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var followPlayback by rememberSaveable { mutableStateOf(true) }
     val visibleCues = remember(cues, searchQuery) {
         val q = searchQuery.trim()
         if (q.isBlank()) cues else cues.filter {
@@ -798,10 +800,13 @@ private fun StudioSubtitleTimeline(
                 it.effectiveTranslation.orEmpty().contains(q, ignoreCase = true)
         }
     }
-    LaunchedEffect(active?.cueId, visibleCues, searchQuery) {
-        if (searchQuery.isBlank()) {
-            val index = visibleCues.indexOfFirst { it.cueId == active?.cueId }
-            if (index >= 0) listState.animateScrollToItem(index)
+    val activeIndex = remember(visibleCues, active?.cueId) {
+        visibleCues.indexOfFirst { it.cueId == active?.cueId }
+    }
+    LaunchedEffect(active?.cueId, activeIndex, searchQuery, followPlayback) {
+        if (followPlayback && searchQuery.isBlank() && activeIndex >= 0 &&
+            listState.layoutInfo.visibleItemsInfo.none { it.index == activeIndex }) {
+            listState.animateScrollToItem(activeIndex)
         }
     }
 
@@ -815,9 +820,33 @@ private fun StudioSubtitleTimeline(
             singleLine = true,
             placeholder = { Text(if (isArabic) "بحث في الترجمة..." else "Search subtitles...") },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { searchQuery = "" }) {
+                        Icon(Icons.Rounded.Close, contentDescription = if (isArabic) "مسح البحث" else "Clear search")
+                    }
+                }
+            },
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth()
         )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (isArabic) "${visibleCues.size} من ${cues.size} مقطع" else "${visibleCues.size} of ${cues.size} cues",
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant
+            )
+            TextButton(onClick = { followPlayback = !followPlayback }) {
+                Text(
+                    if (followPlayback) (if (isArabic) "إيقاف التتبع" else "Pause follow")
+                    else (if (isArabic) "متابعة الترجمة الحالية" else "Follow playback")
+                )
+            }
+        }
         if (active != null) {
             GlassCard(highlighted = true) {
                 Row(
