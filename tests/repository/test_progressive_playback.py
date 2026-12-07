@@ -31,7 +31,13 @@ class ProgressivePlaybackContract(unittest.TestCase):
         self.assertIn("loadedCoverage = matchingLive.copy(", player)
         self.assertIn("matchingLive, loadedCoverage, loadedRange, player.currentPosition", player)
         self.assertIn("player.pause()", player)
-        self.assertIn("if (!liveMode) editingCue = it", player)
+        self.assertIn("canEdit = !liveMode", player)
+        self.assertGreaterEqual(player.count("enabled = canEdit"), 2)
+        self.assertIn("onEdit = { if (!liveMode && viewModel.activeJobId.value == jobId &&", player)
+        self.assertIn("viewModel.activeJobEntity.value?.jobId == jobId) editingCue = it }", player)
+        self.assertIn("if (!liveMode && viewModel.activeJobId.value == jobId &&\n"
+                      "                    viewModel.activeJobEntity.value?.jobId == jobId) {\n"
+                      "                    viewModel.editCue(cue.cueId, orig, trans)", player)
 
 if __name__ == "__main__":
     unittest.main()

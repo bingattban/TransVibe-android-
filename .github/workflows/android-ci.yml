@@ -43,13 +43,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Provision Android build SDK
         run: |
-          set -euo pipefail
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          SDKM="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
-          test -n "$SDKM"
-          yes | "$SDKM" --licenses > /dev/null || true
-          "$SDKM" 'platforms;android-36' 'ndk;28.2.13676358'
+          bash tools/provision_android_sdk.sh
       - name: Provision and verify pinned Sherpa ONNX Android runtime
         run: python3 tools/provision_sherpa_runtime.py --verify-only
       - name: Run tests without packaging an APK
@@ -95,13 +89,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Provision Android build SDK
         run: |
-          set -euo pipefail
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          SDKM="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
-          test -n "$SDKM"
-          yes | "$SDKM" --licenses > /dev/null || true
-          "$SDKM" 'platforms;android-36' 'ndk;28.2.13676358'
+          bash tools/provision_android_sdk.sh
       - name: Provision and verify pinned Sherpa ONNX Android runtime
         run: python3 tools/provision_sherpa_runtime.py --verify-only
       - name: Restore signing keystore securely (never publish it)
