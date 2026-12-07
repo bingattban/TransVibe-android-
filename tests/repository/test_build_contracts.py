@@ -180,6 +180,8 @@ class Phase00SourceProtection(unittest.TestCase):
             'app/src/main/java/com/transvibe/app/presentation/screens/ProcessingScreen.kt',
             'app/src/main/java/com/transvibe/app/platform/TransVibeProcessingService.kt',
             'app/src/test/java/com/transvibe/app/TranslationRoutingAndFixesTest.kt',
+            # Owner's redesigned transparent system bars (PR #63).
+            'app/src/main/res/values/themes.xml',
             # Visual-only files permitted by the reference-screen migration.
             'app/src/main/java/com/transvibe/app/MainActivity.kt',
             'app/src/main/java/com/transvibe/app/persistence/UserPreferencesStore.kt',

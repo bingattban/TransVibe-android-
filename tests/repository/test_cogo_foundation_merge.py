@@ -122,6 +122,17 @@ class CoGoFoundationContract(unittest.TestCase):
                 self.assertIn('SubtitleFileFormatter.format(cues, bilingual, vtt = true)', source)
                 self.assertIn('override suspend fun exportToSaf(', source)
                 continue
+            # Owner's UI archive changes only the two system-bar colors.
+            # Reverse those exact values before checking the historical byte hash.
+            if rel == 'app/src/main/res/values/themes.xml':
+                xml = target.read_bytes()
+                for name in (b'android:statusBarColor', b'android:navigationBarColor'):
+                    new = b'<item name="' + name + b'">@android:color/transparent</item>'
+                    old = b'<item name="' + name + b'">#090D16</item>'
+                    self.assertEqual(xml.count(new), 1, rel)
+                    xml = xml.replace(new, old, 1)
+                self.assertEqual(hashlib.sha256(xml).hexdigest(), item['sha256'], rel)
+                continue
             # Approved UI-only reference migration. Native and database sources
             # retain their original SHA checks below.
             if rel in {
@@ -297,6 +308,10 @@ class CoGoFoundationContract(unittest.TestCase):
                 inventory_old = "viewModelScope.launch { container.translationPackManager.refreshInventory() }"
                 self.assertEqual(original.count(inventory_new), 1)
                 original = original.replace(inventory_new, inventory_old, 1)
+                # PR #63: reverse only the exact additive subtitle-style delegate.
+                subtitle_style_addition = "    fun saveSubtitleStyle(\n        displayMode: String,\n        fontSizeSp: Float,\n        backgroundStyle: String,\n        backgroundOpacity: Float,\n        textColor: String,\n        alignment: String,\n        verticalPosition: Float\n    ) {\n        viewModelScope.launch {\n            container.preferences.saveSubtitleStyle(\n                displayMode = displayMode,\n                fontSizeSp = fontSizeSp,\n                backgroundStyle = backgroundStyle,\n                backgroundOpacity = backgroundOpacity,\n                textColor = textColor,\n                alignment = alignment,\n                verticalPosition = verticalPosition\n            )\n        }\n    }\n\n"
+                self.assertEqual(original.count(subtitle_style_addition), 1)
+                original = original.replace(subtitle_style_addition, '', 1)
                 self.assertEqual(hashlib.sha256(original.encode('utf-8')).hexdigest(),
                                  item['sha256'], 'Unexpected non-freeze changes in ViewModel')
                 continue

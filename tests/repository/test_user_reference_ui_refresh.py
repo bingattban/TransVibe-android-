@@ -8,8 +8,54 @@ def read(rel): return (ROOT/rel).read_text(encoding="utf-8")
 class UserReferenceUI(unittest.TestCase):
     def test_dark_and_light_theme(self):
         s=read("app/src/main/java/com/transvibe/app/presentation/theme/TransVibeTheme.kt")
-        for token in ("lightColorScheme(", "darkColorScheme(", "themeMode:", "Brush.linearGradient", "RoundedCornerShape(22.dp)"):
+        for token in ("lightColorScheme(", "darkColorScheme(", "themeMode:", "Brush.radialGradient", "RoundedCornerShape(22.dp)"):
             self.assertIn(token,s)
+        # The owner's two radial accents must be drawn over a theme-aware canvas.
+        self.assertEqual(s.count("brush = Brush.radialGradient("), 2)
+        self.assertIn(".background(scheme.background)", s)
+        self.assertIn("scheme.primary.copy(alpha =", s)
+        self.assertIn("scheme.tertiary.copy(alpha =", s)
+        self.assertIn("LocalContentColor provides scheme.onBackground", s)
+        self.assertIn('"light" -> false', s)
+        self.assertIn('"dark" -> true', s)
+
+    def test_system_bars_follow_theme_and_cairo_weights(self):
+        import xml.etree.ElementTree as ET
+        xml = ET.fromstring(read("app/src/main/res/values/themes.xml"))
+        items = {item.attrib["name"]: item.text for item in xml.findall("./style/item")}
+        for name in ("android:statusBarColor", "android:navigationBarColor"):
+            self.assertEqual(items[name], "@android:color/transparent")
+        activity = read("app/src/main/java/com/transvibe/app/MainActivity.kt")
+        for token in ("SystemBarStyle.dark(", "SystemBarStyle.light(",
+                      "enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)",
+                      '"light" -> false', '"dark" -> true', "isSystemInDarkTheme()"):
+            self.assertIn(token, activity)
+        fonts = ET.fromstring(read("app/src/main/res/font/cairo.xml"))
+        ns = "{http://schemas.android.com/apk/res-auto}"
+        weights = {font.attrib[ns + "fontWeight"]: font.attrib[ns + "font"] for font in fonts}
+        self.assertEqual(weights, {
+            "400": "@font/cairo_regular", "500": "@font/cairo_medium",
+            "600": "@font/cairo_semibold", "700": "@font/cairo_bold",
+            "800": "@font/cairo_extrabold",
+        })
+
+    def test_subtitle_style_preferences_are_additive(self):
+        prefs = read("app/src/main/java/com/transvibe/app/persistence/UserPreferencesStore.kt")
+        for field, key, default in (
+            ("subtitleDisplayMode", "SUB_DISPLAY_MODE", '"translated"'),
+            ("subtitleFontSizeSp", "SUB_FONT_SIZE", "17f"),
+            ("subtitleBackgroundStyle", "SUB_BG_STYLE", '"compact"'),
+            ("subtitleBackgroundOpacity", "SUB_BG_OPACITY", "0.72f"),
+            ("subtitleTextColor", "SUB_TEXT_COLOR", '"white"'),
+            ("subtitleAlignment", "SUB_ALIGNMENT", '"center"'),
+            ("subtitleVerticalPosition", "SUB_VERTICAL_POS", "0.86f"),
+        ):
+            self.assertIn(f"{field} = prefs[Keys.{key}] ?: {default}", prefs)
+            self.assertIn(f"it[Keys.{key}] =", prefs)
+        self.assertIn("suspend fun saveSubtitleStyle(", prefs)
+        vm = read("app/src/main/java/com/transvibe/app/presentation/TransVibeViewModel.kt")
+        self.assertIn("container.preferences.saveSubtitleStyle(", vm)
+
     def test_branding_and_launcher(self):
         # Authoritative owner-provided legacy assets replace temporary vector
         # prototypes without duplicating Android resource entry names.

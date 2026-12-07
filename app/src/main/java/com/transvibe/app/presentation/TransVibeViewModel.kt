@@ -115,6 +115,28 @@ class TransVibeViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { container.preferences.setThemeMode(mode) }
     }
 
+    fun saveSubtitleStyle(
+        displayMode: String,
+        fontSizeSp: Float,
+        backgroundStyle: String,
+        backgroundOpacity: Float,
+        textColor: String,
+        alignment: String,
+        verticalPosition: Float
+    ) {
+        viewModelScope.launch {
+            container.preferences.saveSubtitleStyle(
+                displayMode = displayMode,
+                fontSizeSp = fontSizeSp,
+                backgroundStyle = backgroundStyle,
+                backgroundOpacity = backgroundOpacity,
+                textColor = textColor,
+                alignment = alignment,
+                verticalPosition = verticalPosition
+            )
+        }
+    }
+
     fun completeOnboarding() {
         viewModelScope.launch { container.preferences.setOnboardingCompleted(true) }
     }
