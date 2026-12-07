@@ -312,6 +312,13 @@ class CoGoFoundationContract(unittest.TestCase):
                 subtitle_style_addition = "    fun saveSubtitleStyle(\n        displayMode: String,\n        fontSizeSp: Float,\n        backgroundStyle: String,\n        backgroundOpacity: Float,\n        textColor: String,\n        alignment: String,\n        verticalPosition: Float\n    ) {\n        viewModelScope.launch {\n            container.preferences.saveSubtitleStyle(\n                displayMode = displayMode,\n                fontSizeSp = fontSizeSp,\n                backgroundStyle = backgroundStyle,\n                backgroundOpacity = backgroundOpacity,\n                textColor = textColor,\n                alignment = alignment,\n                verticalPosition = verticalPosition\n            )\n        }\n    }\n\n"
                 self.assertEqual(original.count(subtitle_style_addition), 1)
                 original = original.replace(subtitle_style_addition, '', 1)
+                # PR #74: reverse exactly the job-scoped MP4 readiness check and its import.
+                mp4_import = "import com.transvibe.app.subtitles.VideoBurnInPreflight\n"
+                mp4_new = "    fun requestVideoBurnInCheck(jobId: String) {\n        val job = _activeJobEntity.value\n        val rejected = VideoBurnInPreflight.rejection(\n            requestedJobId = jobId,\n            loadedJobId = job?.jobId,\n            activeJobId = _activeJobId.value,\n            mediaUri = job?.mediaUriString,\n            durationUs = job?.durationUs ?: 0L,\n            completed = job?.state == \"COMPLETED\",\n            cues = _activeCues.value\n        )\n        _recoveryError.value = rejected ?: if (!FfmpegFallbackBridge.isAvailable()) {\n            \"NOT_SUPPORTED_YET: Optional FFmpegKit AAR is not bundled in app/libs/ for MP4 burn-in.\"\n        } else {\n            \"NOT_SUPPORTED_YET: MP4 renderer has not been integrated and verified.\"\n        }\n    }\n"
+                mp4_old = "    fun requestVideoBurnInCheck() {\n        if (!FfmpegFallbackBridge.isAvailable()) {\n            _recoveryError.value = \"NOT_SUPPORTED_YET: Optional FFmpegKit AAR is not bundled in app/libs/ for MP4 burn-in.\"\n        }\n    }\n"
+                self.assertEqual(original.count(mp4_import), 1)
+                self.assertEqual(original.count(mp4_new), 1)
+                original = original.replace(mp4_import, '', 1).replace(mp4_new, mp4_old, 1)
                 self.assertEqual(hashlib.sha256(original.encode('utf-8')).hexdigest(),
                                  item['sha256'], 'Unexpected non-freeze changes in ViewModel')
                 continue
