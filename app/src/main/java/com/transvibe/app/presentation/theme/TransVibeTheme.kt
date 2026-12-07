@@ -1,25 +1,27 @@
 package com.transvibe.app.presentation.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -34,25 +36,25 @@ import com.transvibe.app.R
  * Deep Midnight Navy, Electric Cyan glow, and Warm Amber/Gold accents.
  */
 object TransVibeColors {
-    // Light Theme
+    // Light Theme — crisp ink on cool slate canvas with pure-white elevated cards
     val LightPrimary = Color(0xFF0284C7)
-    val LightPrimaryContainer = Color(0xFFE0F2FE)
+    val LightPrimaryContainer = Color(0xFFDCEFFD)
     val LightOnPrimaryContainer = Color(0xFF082F49)
     val LightSecondary = Color(0xFF2563EB)
     val LightSecondaryContainer = Color(0xFFDBEAFE)
-    val LightTertiary = Color(0xFFD97706)
+    val LightTertiary = Color(0xFFB45309)
     val LightTertiaryContainer = Color(0xFFFEF3C7)
-    val LightSurface = Color(0xFFF8FAFC)
-    val LightSurfaceContainer = Color(0xFFF1F5F9)
+    val LightSurface = Color(0xFFEEF3F9)
+    val LightSurfaceContainer = Color(0xFFE5ECF5)
     val LightSurfaceContainerLow = Color(0xFFFFFFFF)
-    val LightSurfaceContainerHigh = Color(0xFFE2E8F0)
-    val LightSurfaceContainerHighest = Color(0xFFCBD5E1)
-    val LightOnSurface = Color(0xFF0F172A)
-    val LightOnSurfaceVariant = Color(0xFF475569)
-    val LightOutline = Color(0xFF64748B)
+    val LightSurfaceContainerHigh = Color(0xFFD8E3F0)
+    val LightSurfaceContainerHighest = Color(0xFFC6D5E6)
+    val LightOnSurface = Color(0xFF0B1324)
+    val LightOnSurfaceVariant = Color(0xFF3B4A62)
+    val LightOutline = Color(0xFF5A6B84)
     val LightOutlineVariant = Color(0xFFCBD5E1)
 
-    // Dark Theme
+    // Dark Theme — clear surface elevation ladder & crisp, non-faded typography
     val DarkPrimary = Color(0xFF38BDF8)
     val DarkPrimaryContainer = Color(0xFF0C4A6E)
     val DarkOnPrimaryContainer = Color(0xFFE0F2FE)
@@ -60,41 +62,41 @@ object TransVibeColors {
     val DarkSecondaryContainer = Color(0xFF1E3A8A)
     val DarkTertiary = Color(0xFFFBBF24)
     val DarkTertiaryContainer = Color(0xFF78350F)
-    val DarkSurface = Color(0xFF090D16)
-    val DarkSurfaceContainer = Color(0xFF111827)
-    val DarkSurfaceContainerLow = Color(0xFF0F1623)
-    val DarkSurfaceContainerHigh = Color(0xFF1E293B)
-    val DarkSurfaceContainerHighest = Color(0xFF283548)
-    val DarkOnSurface = Color(0xFFF1F5F9)
-    val DarkOnSurfaceVariant = Color(0xFF94A3B8)
-    val DarkOutline = Color(0xFF64748B)
-    val DarkOutlineVariant = Color(0xFF1E293B)
+    val DarkSurface = Color(0xFF070B14)
+    val DarkSurfaceContainer = Color(0xFF172236)
+    val DarkSurfaceContainerLow = Color(0xFF111A2B)
+    val DarkSurfaceContainerHigh = Color(0xFF1F2D45)
+    val DarkSurfaceContainerHighest = Color(0xFF2B3C57)
+    val DarkOnSurface = Color(0xFFF8FAFC)
+    val DarkOnSurfaceVariant = Color(0xFFB8C5D9)
+    val DarkOutline = Color(0xFF7B8FA8)
+    val DarkOutlineVariant = Color(0xFF2B3A52)
 
-    // Status Colors
-    val Success = Color(0xFF16A34A)
+    // Status Colors (WCAG AA compliant in both light and dark modes)
+    val Success = Color(0xFF15803D)
     val SuccessContainer = Color(0xFFDCFCE7)
     val SuccessDark = Color(0xFF34D399)
     val SuccessContainerDark = Color(0xFF064E3B)
-    val Warning = Color(0xFFD97706)
+    val Warning = Color(0xFFB45309)
     val WarningContainer = Color(0xFFFEF3C7)
     val WarningDark = Color(0xFFFBBF24)
     val WarningContainerDark = Color(0xFF78350F)
-    val Error = Color(0xFFDC2626)
+    val Error = Color(0xFFB91C1C)
     val ErrorContainer = Color(0xFFFEE2E2)
     val ErrorDark = Color(0xFFF87171)
     val ErrorContainerDark = Color(0xFF7F1D1D)
-    val Info = Color(0xFF0284C7)
+    val Info = Color(0xFF0369A1)
     val InfoContainer = Color(0xFFE0F2FE)
     val InfoDark = Color(0xFF38BDF8)
     val InfoContainerDark = Color(0xFF0C4A6E)
-    val Download = Color(0xFF0891B2)
+    val Download = Color(0xFF0E7490)
     val DownloadDark = Color(0xFF22D3EE)
-    // Compatibility aliases for the newer processing screens, with colors
-    // bound to the original owner's palette rather than approximations.
+
+    // Compatibility aliases
     val MidnightNavy = DarkSurface
     val DeepSurface = DarkSurfaceContainer
     val CardSurface = DarkSurfaceContainerHigh
-    val CardBorder = DarkPrimary.copy(alpha = 0.20f)
+    val CardBorder = DarkPrimary.copy(alpha = 0.24f)
     val ElectricCyan = DarkPrimary
     val WarmGold = DarkTertiary
     val EmeraldSuccess = SuccessDark
@@ -135,17 +137,17 @@ private val LightColors = lightColorScheme(
     errorContainer = TransVibeColors.ErrorContainer,
     onErrorContainer = Color(0xFF410002),
     inverseSurface = Color(0xFF0F172A),
-    inverseOnSurface = Color(0xFFF1F5F9),
+    inverseOnSurface = Color(0xFFF8FAFC),
     inversePrimary = TransVibeColors.DarkPrimary
 )
 
 private val DarkColors = darkColorScheme(
     primary = TransVibeColors.DarkPrimary,
-    onPrimary = Color(0xFF082F49),
+    onPrimary = Color(0xFF062033),
     primaryContainer = TransVibeColors.DarkPrimaryContainer,
     onPrimaryContainer = TransVibeColors.DarkOnPrimaryContainer,
     secondary = TransVibeColors.DarkSecondary,
-    onSecondary = Color(0xFF0F172A),
+    onSecondary = Color(0xFF0B1324),
     secondaryContainer = TransVibeColors.DarkSecondaryContainer,
     onSecondaryContainer = Color(0xFFDBEAFE),
     tertiary = TransVibeColors.DarkTertiary,
@@ -158,7 +160,7 @@ private val DarkColors = darkColorScheme(
     onSurface = TransVibeColors.DarkOnSurface,
     surfaceVariant = TransVibeColors.DarkSurfaceContainerHigh,
     onSurfaceVariant = TransVibeColors.DarkOnSurfaceVariant,
-    surfaceContainerLowest = Color(0xFF060911),
+    surfaceContainerLowest = Color(0xFF050810),
     surfaceContainerLow = TransVibeColors.DarkSurfaceContainerLow,
     surfaceContainer = TransVibeColors.DarkSurfaceContainer,
     surfaceContainerHigh = TransVibeColors.DarkSurfaceContainerHigh,
@@ -237,13 +239,14 @@ private val CairoFontFamily = try {
     FontFamily.Default
 }
 
+// Zero positive letterSpacing for Arabic cursive legibility & stronger weights for small text
 private val AppTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = CairoFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 57.sp,
         lineHeight = 64.sp,
-        letterSpacing = (-0.25).sp
+        letterSpacing = 0.sp
     ),
     displayMedium = TextStyle(
         fontFamily = CairoFontFamily,
@@ -292,56 +295,56 @@ private val AppTypography = Typography(
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 27.sp,
-        letterSpacing = 0.1.sp
+        letterSpacing = 0.sp
     ),
     titleSmall = TextStyle(
         fontFamily = CairoFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
         lineHeight = 24.sp,
-        letterSpacing = 0.1.sp
+        letterSpacing = 0.sp
     ),
     bodyLarge = TextStyle(
         fontFamily = CairoFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
         lineHeight = 28.sp,
-        letterSpacing = 0.25.sp
+        letterSpacing = 0.sp
     ),
     bodyMedium = TextStyle(
         fontFamily = CairoFontFamily,
-        fontWeight = FontWeight.Normal,
+        fontWeight = FontWeight.Medium,
         fontSize = 14.sp,
         lineHeight = 24.sp,
-        letterSpacing = 0.2.sp
+        letterSpacing = 0.sp
     ),
     bodySmall = TextStyle(
         fontFamily = CairoFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.25.sp
+        fontWeight = FontWeight.Medium,
+        fontSize = 13.sp,
+        lineHeight = 21.sp,
+        letterSpacing = 0.sp
     ),
     labelLarge = TextStyle(
         fontFamily = CairoFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
         lineHeight = 22.sp,
-        letterSpacing = 0.1.sp
+        letterSpacing = 0.sp
     ),
     labelMedium = TextStyle(
         fontFamily = CairoFontFamily,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 12.sp,
         lineHeight = 19.sp,
-        letterSpacing = 0.3.sp
+        letterSpacing = 0.sp
     ),
     labelSmall = TextStyle(
         fontFamily = CairoFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 11.5.sp,
         lineHeight = 17.sp,
-        letterSpacing = 0.3.sp
+        letterSpacing = 0.sp
     )
 )
 
@@ -374,8 +377,8 @@ fun TransVibeTheme(
             warningContainer = TransVibeColors.WarningContainerDark,
             error = TransVibeColors.ErrorDark,
             errorContainer = TransVibeColors.ErrorContainerDark,
-            offline = Color(0xFF94A3B8),
-            offlineContainer = Color(0xFF1E293B),
+            offline = Color(0xFFB8C5D9),
+            offlineContainer = Color(0xFF1F2D45),
             download = TransVibeColors.DownloadDark,
             downloadContainer = Color(0xFF164E63),
             info = TransVibeColors.InfoDark,
@@ -391,7 +394,7 @@ fun TransVibeTheme(
             warningContainer = TransVibeColors.WarningContainer,
             error = TransVibeColors.Error,
             errorContainer = TransVibeColors.ErrorContainer,
-            offline = Color(0xFF64748B),
+            offline = Color(0xFF475569),
             offlineContainer = Color(0xFFE2E8F0),
             download = TransVibeColors.Download,
             downloadContainer = TransVibeColors.LightPrimaryContainer,
@@ -402,8 +405,9 @@ fun TransVibeTheme(
 
     val colorScheme = if (darkTheme) DarkColors else LightColors
 
-    androidx.compose.runtime.CompositionLocalProvider(
-        LocalStatusColors provides status
+    CompositionLocalProvider(
+        LocalStatusColors provides status,
+        LocalContentColor provides colorScheme.onBackground
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
@@ -414,7 +418,7 @@ fun TransVibeTheme(
     }
 }
 
-// Stable compatibility API for the current ViewModel-backed screens.
+// Stable compatibility API kept for any legacy callers.
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
@@ -423,10 +427,9 @@ fun GlassCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     val highlighted = borderColor != scheme.outlineVariant.copy(alpha = 0.70f)
-    // Use the *actual* old project glass panel layout; current screen
-    // lambdas continue receiving their original ColumnScope for compatibility.
     com.transvibe.app.presentation.components.GlassCard(
-        modifier = modifier, highlighted = highlighted
+        modifier = modifier,
+        highlighted = highlighted
     ) {
         androidx.compose.foundation.layout.Column(
             modifier = Modifier.padding(16.dp),
@@ -436,15 +439,42 @@ fun GlassCard(
 }
 
 @Composable
-fun TransVibeBackground(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Box(
-        modifier = modifier.fillMaxSize().background(
-            Brush.linearGradient(listOf(
-                colors.background,
-                colors.primaryContainer.copy(alpha = 0.14f),
-                colors.background
-            ))
-        )
-    ) { content() }
+fun TransVibeBackground(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.background.luminance() < 0.5f
+
+    CompositionLocalProvider(LocalContentColor provides scheme.onBackground) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(scheme.background)
+                .drawBehind {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                scheme.primary.copy(alpha = if (isDark) 0.14f else 0.10f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.85f, size.height * 0.08f),
+                            radius = size.width * 0.85f
+                        )
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                scheme.tertiary.copy(alpha = if (isDark) 0.07f else 0.06f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.15f, size.height * 0.92f),
+                            radius = size.width * 0.75f
+                        )
+                    )
+                }
+        ) {
+            content()
+        }
+    }
 }

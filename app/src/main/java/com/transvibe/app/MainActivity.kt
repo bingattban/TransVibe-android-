@@ -1,10 +1,14 @@
 package com.transvibe.app
 
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -29,6 +33,20 @@ class MainActivity : ComponentActivity() {
             )
             val prefs by vm.preferences.collectAsState(initial = UserPreferences())
             val layoutDir = if (prefs.uiLanguage == "ar") LayoutDirection.Rtl else LayoutDirection.Ltr
+            val isDark = when (prefs.themeMode) {
+                "light" -> false
+                "dark" -> true
+                else -> isSystemInDarkTheme()
+            }
+
+            SideEffect {
+                val barStyle = if (isDark) {
+                    SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+            }
 
             CompositionLocalProvider(LocalLayoutDirection provides layoutDir) {
                 TransVibeTheme(themeMode = prefs.themeMode) {
