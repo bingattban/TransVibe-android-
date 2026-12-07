@@ -181,13 +181,15 @@ fun ProcessingScreen(
                         Text(
                             text = if (isArabic) "تستمر الترجمة في الخلفية • الجاهز: ${ready.readyThroughUs / 1_000_000L} ث"
                             else "Translation continues in background • Ready: ${ready.readyThroughUs / 1_000_000L}s",
-                            style = MaterialTheme.typography.bodySmall
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
                         Text(
                             text = if (isArabic) "سيظهر خيار متابعة الفيديو عند تجهيز أول ترجمة." else
                                 "Watch Video appears when the first subtitles are ready.",
-                            style = MaterialTheme.typography.bodySmall
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     FilledTonalButton(
@@ -270,7 +272,7 @@ private fun OverallProgressRingCard(
                     )
                     Text(
                         text = "${(animated * 100).toInt()}%",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.ExtraBold,
                         color = scheme.primary
                     )
@@ -289,19 +291,10 @@ private fun OverallProgressRingCard(
                         fontWeight = FontWeight.ExtraBold,
                         color = scheme.onSurface
                     )
-                    LinearProgressIndicator(
-                        progress = { animated },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(9.dp)
-                            .clip(RoundedCornerShape(100.dp)),
-                        color = scheme.primary,
-                        trackColor = scheme.surfaceContainerHighest
-                    )
                     Text(
                         text = "${progress.processedAudioMs / 1000}s / ${progress.totalAudioMs / 1000}s  •  " +
                             (if (isArabic) "المنقضي: ${elapsedSec}ث" else "Elapsed: ${elapsedSec}s"),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.SemiBold,
                         color = scheme.onSurfaceVariant
                     )
