@@ -115,7 +115,7 @@ fun AboutScreen(
                 title = if (isArabic) "حول التطبيق" else "About",
                 subtitle = "TransVibe v${BuildConfig.VERSION_NAME}",
                 icon = Icons.Rounded.Info,
-                trailing = {
+                leading = {
                     IconButton(
                         onClick = onBack,
                         modifier = Modifier
@@ -174,7 +174,7 @@ fun AboutScreen(
                                     text = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = scheme.primary,
+                                    color = scheme.onPrimaryContainer,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                                 )
                             }
