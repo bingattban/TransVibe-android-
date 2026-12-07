@@ -57,17 +57,8 @@ fun WelcomeScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        scheme.background,
-                        scheme.primaryContainer.copy(alpha = 0.22f),
-                        scheme.background
-                    )
-                )
-            )
             .safeDrawingPadding()
-            .padding(horizontal = 20.dp, vertical = 14.dp)
+            .padding(horizontal = 20.dp, vertical = 10.dp)
     ) {
         Column(
             modifier = Modifier
@@ -75,14 +66,12 @@ fun WelcomeScreen(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Spacer(Modifier.height(4.dp))
-
-            // Glowing Logo Showcase
+            // Glowing Logo Showcase (balanced to fit comfortably on one screen)
             Box(
                 modifier = Modifier
-                    .size(164.dp)
+                    .size(124.dp)
                     .clip(CircleShape)
                     .background(
                         Brush.radialGradient(
@@ -136,7 +125,7 @@ fun WelcomeScreen(
                         text = stringResource(R.string.welcome_slogan),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = scheme.primary
+                        color = scheme.onPrimaryContainer
                     )
                 }
             }
@@ -161,8 +150,8 @@ fun WelcomeScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
                         text = stringResource(R.string.welcome_description),
@@ -236,7 +225,7 @@ private fun WelcomeFeatureItem(icon: ImageVector, text: String) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
