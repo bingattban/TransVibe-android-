@@ -29,9 +29,11 @@ import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -51,6 +53,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.transvibe.app.BuildConfig
+import com.transvibe.app.models.ModelCatalog
 import com.transvibe.app.persistence.UserPreferences
 import com.transvibe.app.presentation.TransVibeViewModel
 import com.transvibe.app.presentation.components.GlassCard
@@ -65,6 +69,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenModels: () -> Unit,
     onOpenTranslationPacks: () -> Unit,
+    onBenchmark: () -> Unit,
     onAbout: () -> Unit
 ) {
     val app = LocalContext.current.applicationContext as Application
@@ -97,22 +102,25 @@ fun SettingsScreen(
 
         item {
             SettingsCard(
-                title = if (isArabic) "لغة التطبيق" else "Application Language",
-                icon = Icons.Rounded.Language
+                title = if (isArabic) "لغة التطبيق والمظهر" else "Language & Theme",
+                icon = Icons.Rounded.Palette
             ) {
+                Text(
+                    text = if (isArabic) "لغة الواجهة" else "Application Language",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = scheme.onSurfaceVariant
+                )
                 SegmentedPillSelector(
                     options = listOf("ar" to "العربية", "en" to "English"),
                     selected = prefs.uiLanguage,
                     onSelected = { viewModel.setUiLanguage(it) }
                 )
-            }
-        }
-
-        item {
-            SettingsCard(
-                title = if (isArabic) "المظهر والألوان" else "Appearance",
-                icon = Icons.Rounded.Palette
-            ) {
+                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+                Text(
+                    text = if (isArabic) "المظهر والألوان" else "Appearance",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = scheme.onSurfaceVariant
+                )
                 SegmentedPillSelector(
                     options = listOf(
                         "system" to (if (isArabic) "النظام" else "System"),
@@ -141,7 +149,7 @@ fun SettingsScreen(
                 icon = Icons.Rounded.Psychology
             ) {
                 Text(
-                    text = if (isArabic) "إدارة النماذج السبعة المعتمدة وحزم الترجمة المحلية دون رفع أي بيانات." else "Manage the 7 supported ASR models and on-device translation packs.",
+                    text = if (isArabic) "إدارة النماذج المعتمدة (${ModelCatalog.ALL.size}) وحزم الترجمة المحلية دون رفع أي بيانات." else "Manage the ${ModelCatalog.ALL.size} supported ASR models and on-device translation packs.",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant
                 )
@@ -154,7 +162,7 @@ fun SettingsScreen(
                 ) {
                     Icon(Icons.Rounded.Memory, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text(
-                        text = if (isArabic) "إدارة النماذج السبعة" else "Manage 7 Models",
+                        text = if (isArabic) "إدارة النماذج (${ModelCatalog.ALL.size})" else "Manage Models (${ModelCatalog.ALL.size})",
                         modifier = Modifier.padding(start = 8.dp),
                         fontWeight = FontWeight.SemiBold
                     )
@@ -223,6 +231,14 @@ fun SettingsScreen(
                     icon = Icons.Rounded.BugReport,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (BuildConfig.ENABLE_BENCHMARK_PANEL) {
+                    SecondaryActionButton(
+                        text = if (isArabic) "مختبر قياس الأداء (Debug/Preview)" else "Model Benchmark Lab (Debug/Preview)",
+                        onClick = onBenchmark,
+                        icon = Icons.Rounded.Speed,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 diagPreview?.let { report ->
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
