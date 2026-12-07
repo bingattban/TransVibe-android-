@@ -122,6 +122,17 @@ class CoGoFoundationContract(unittest.TestCase):
                 self.assertIn('SubtitleFileFormatter.format(cues, bilingual, vtt = true)', source)
                 self.assertIn('override suspend fun exportToSaf(', source)
                 continue
+            # Owner's UI archive changes only the two system-bar colors.
+            # Reverse those exact values before checking the historical byte hash.
+            if rel == 'app/src/main/res/values/themes.xml':
+                xml = target.read_bytes()
+                for name in (b'android:statusBarColor', b'android:navigationBarColor'):
+                    new = b'<item name="' + name + b'">@android:color/transparent</item>'
+                    old = b'<item name="' + name + b'">#090D16</item>'
+                    self.assertEqual(xml.count(new), 1, rel)
+                    xml = xml.replace(new, old, 1)
+                self.assertEqual(hashlib.sha256(xml).hexdigest(), item['sha256'], rel)
+                continue
             # Approved UI-only reference migration. Native and database sources
             # retain their original SHA checks below.
             if rel in {
