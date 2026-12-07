@@ -30,6 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.transvibe.app.models.ModelCatalog
 import com.transvibe.app.presentation.TransVibeViewModel
 import com.transvibe.app.presentation.components.GlassCard
+import com.transvibe.app.presentation.components.LocalAppSnackbar
 import com.transvibe.app.presentation.components.MetadataBadge
 import com.transvibe.app.presentation.components.PrimaryActionButton
 import com.transvibe.app.presentation.components.ScreenHeroHeader
@@ -61,6 +63,14 @@ fun BenchmarkScreen(
     val freezeRecords by viewModel.freezeRecords.collectAsState()
     val tinyFreeze = freezeRecords[ModelCatalog.WHISPER_TINY_ID]
     var corpusUri by remember { mutableStateOf<Uri?>(null) }
+    var awaitingFreezeConfirmation by remember { mutableStateOf(false) }
+    val showSnackbar = LocalAppSnackbar.current
+    LaunchedEffect(tinyFreeze?.approvedByOwner, awaitingFreezeConfirmation, isArabic) {
+        if (awaitingFreezeConfirmation && tinyFreeze?.approvedByOwner == true) {
+            awaitingFreezeConfirmation = false
+            showSnackbar(if (isArabic) "تم اعتماد وتجميد النموذج بنجاح" else "Model freeze approved")
+        }
+    }
     val scheme = MaterialTheme.colorScheme
     val statusColors = LocalStatusColors.current
 
@@ -78,7 +88,7 @@ fun BenchmarkScreen(
                 title = if (isArabic) "دراسة أداء Whisper Tiny" else "Tiny Benchmark Study",
                 subtitle = if (isArabic) "مقارنة 2/3/4 خيوط — أول 30 ثانية من مقطع كلام إنجليزي" else "Compare 2/3/4 threads — first 30 seconds of English speech",
                 icon = Icons.Rounded.Speed,
-                trailing = {
+                leading = {
                     IconButton(
                         onClick = onBack,
                         modifier = Modifier
@@ -183,7 +193,10 @@ fun BenchmarkScreen(
             item {
                 PrimaryActionButton(
                     text = if (isArabic) "اعتماد وتجميد Whisper Tiny (موافقة المالك)" else "Owner Approve & Freeze Tiny",
-                    onClick = { viewModel.approveModelFreeze(ModelCatalog.WHISPER_TINY_ID) },
+                    onClick = {
+                        awaitingFreezeConfirmation = true
+                        viewModel.approveModelFreeze(ModelCatalog.WHISPER_TINY_ID)
+                    },
                     icon = Icons.Rounded.CheckCircle,
                     modifier = Modifier.fillMaxWidth()
                 )
