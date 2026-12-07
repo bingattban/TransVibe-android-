@@ -1,6 +1,10 @@
 package com.transvibe.app.presentation.screens
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -32,6 +36,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -76,6 +84,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -219,6 +231,37 @@ fun PlayerPreviewScreen(
     }
 
     val player = remember(context) { ExoPlayer.Builder(context).build() }
+    var isFullscreen by rememberSaveable(jobId, liveMode) { mutableStateOf(false) }
+    var isMuted by remember(player) { mutableStateOf(false) }
+    var previousVolume by remember(player) { mutableFloatStateOf(1f) }
+    var playbackSpeed by remember(player, liveMode) { mutableFloatStateOf(1f) }
+    val activity = remember(context) { context.findStudioActivity() }
+    BackHandler(enabled = isFullscreen) { isFullscreen = false }
+    DisposableEffect(activity, isFullscreen) {
+        val window = activity?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        val insets = window?.decorView?.let { ViewCompat.getRootWindowInsets(it) }
+        val statusWasVisible = insets?.isVisible(WindowInsetsCompat.Type.statusBars()) ?: true
+        val navigationWasVisible = insets?.isVisible(WindowInsetsCompat.Type.navigationBars()) ?: true
+        val oldBehavior = controller?.systemBarsBehavior
+        if (isFullscreen) {
+            controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller?.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            if (isFullscreen && controller != null) {
+                if (statusWasVisible) controller.show(WindowInsetsCompat.Type.statusBars())
+                else controller.hide(WindowInsetsCompat.Type.statusBars())
+                if (navigationWasVisible) controller.show(WindowInsetsCompat.Type.navigationBars())
+                else controller.hide(WindowInsetsCompat.Type.navigationBars())
+                if (oldBehavior != null) controller.systemBarsBehavior = oldBehavior
+            }
+        }
+    }
+    // Live playback remains at normal speed to preserve coverage-aware timing.
+    LaunchedEffect(player, liveMode, playbackSpeed) {
+        player.setPlaybackSpeed(if (liveMode) 1f else playbackSpeed)
+    }
     val durationMs = (jobMeta?.durationUs ?: 0L) / 1000L
     fun requestLiveSeek(positionMs: Long) {
         val requested = ProgressiveSeekPolicy.clamp(positionMs, durationMs)
@@ -343,9 +386,10 @@ fun PlayerPreviewScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = if (isFullscreen) 0.dp else 16.dp, vertical = if (isFullscreen) 0.dp else 10.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isFullscreen) 4.dp else 10.dp)
     ) {
+        if (!isFullscreen) {
         ScreenHeroHeader(
             title = jobMeta?.mediaTitle ?: (if (isArabic) "معاينة الفيديو" else "Video Preview"),
             subtitle = jobMeta?.let { "${it.actualModelId} • ${it.targetLanguageSetting.uppercase()}" }
@@ -368,18 +412,19 @@ fun PlayerPreviewScreen(
             }
         )
 
-        // Pinned Studio Video Player Card
+        }
+
+        // One player and one subtitle overlay, including during immersive transitions.
         Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(22.dp),
+            modifier = if (isFullscreen) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(if (isFullscreen) 0.dp else 22.dp),
             colors = CardDefaults.cardColors(containerColor = Color.Black),
             border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.45f))
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(235.dp)
-                    .clip(RoundedCornerShape(22.dp))
+                    .then(if (isFullscreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(235.dp))
+                    .clip(RoundedCornerShape(if (isFullscreen) 0.dp else 22.dp))
             ) {
                 AndroidView(
                     factory = { ctx ->
@@ -418,6 +463,41 @@ fun PlayerPreviewScreen(
             }
         }
 
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = {
+                if (!isMuted) {
+                    previousVolume = player.volume
+                    player.volume = 0f
+                } else {
+                    player.volume = previousVolume
+                }
+                isMuted = !isMuted
+            }) {
+                Icon(
+                    imageVector = if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                    contentDescription = if (isMuted) (if (isArabic) "استعادة الصوت" else "Unmute") else (if (isArabic) "كتم الصوت" else "Mute")
+                )
+            }
+            if (!liveMode) {
+                TextButton(onClick = {
+                    val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+                    playbackSpeed = speeds[(speeds.indexOf(playbackSpeed) + 1) % speeds.size]
+                }) {
+                    Text("${playbackSpeed}x")
+                }
+            }
+            IconButton(onClick = { isFullscreen = !isFullscreen }) {
+                Icon(
+                    imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                    contentDescription = if (isFullscreen) (if (isArabic) "خروج من ملء الشاشة" else "Exit fullscreen") else (if (isArabic) "ملء الشاشة" else "Fullscreen")
+                )
+            }
+        }
+
         if (liveMode) {
             Text(
                 text = when {
@@ -434,7 +514,7 @@ fun PlayerPreviewScreen(
                     SrtVttExporter.formatTimestamp(matchingLive?.readyThroughUs ?: 0L, '.'),
                 style = MaterialTheme.typography.bodySmall
             )
-            matchingLive?.verifiedIntervals?.takeIf { it.isNotEmpty() }?.let { intervals ->
+            if (!isFullscreen) matchingLive?.verifiedIntervals?.takeIf { it.isNotEmpty() }?.let { intervals ->
                 Text(
                     text = (if (isArabic) "نطاقات جاهزة منفصلة: " else "Separate ready ranges: ") + intervals.size,
                     style = MaterialTheme.typography.bodySmall
@@ -524,6 +604,7 @@ fun PlayerPreviewScreen(
         }
 
         // Studio Workspace Tabs
+        if (!isFullscreen) {
         ScrollablePillTabs(
             tabs = listOf(
                 "0" to (if (liveMode) {
@@ -677,6 +758,8 @@ fun PlayerPreviewScreen(
                 }
             }
         }
+    }
+
     }
 
     editingCue?.let { cue ->
@@ -1143,4 +1226,11 @@ private fun StudioExportAndDetailsTab(
             }
         }
     }
+}
+
+
+private tailrec fun Context.findStudioActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> if (baseContext === this) null else baseContext.findStudioActivity()
+    else -> null
 }
