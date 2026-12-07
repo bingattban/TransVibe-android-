@@ -253,8 +253,9 @@ fun ResultsEditorScreen(
                             modifier = Modifier.weight(1f)
                         )
                         SecondaryActionButton(
-                            text = "MP4",
-                            onClick = { viewModel.requestVideoBurnInCheck() },
+                            text = if (isArabic) "فحص MP4" else "MP4 check",
+                            onClick = { viewModel.requestVideoBurnInCheck(jobId) },
+                            enabled = canExport,
                             icon = Icons.Rounded.VideoLibrary,
                             modifier = Modifier.weight(1f)
                         )
