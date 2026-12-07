@@ -39,7 +39,7 @@ class LegacyBrandFidelityTest(unittest.TestCase):
         for weight in ("regular", "medium", "semibold", "bold", "extrabold"):
             self.assertTrue((RES / f"font/cairo_{weight}.ttf").exists())
         theme = source("app/src/main/java/com/transvibe/app/presentation/theme/TransVibeTheme.kt")
-        for code in ("0xFF090D16", "0xFF38BDF8", "0xFFFBBF24", "0xFF0284C7", "0xFFF8FAFC"):
+        for code in ("0xFF070B14", "0xFF38BDF8", "0xFFFBBF24", "0xFF0284C7", "0xFFEEF3F9", "0xFFF8FAFC"):
             self.assertIn(code, theme)
         self.assertIn("CairoFontFamily", theme)
         self.assertIn("LocalStatusColors", theme)

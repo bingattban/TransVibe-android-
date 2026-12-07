@@ -277,6 +277,7 @@ fun TransVibeNavGraph(
                         isArabic = isArabic,
                         onBack = { navController.popBackStack() },
                         onOpenModels = { openSection(Routes.MODELS) },
+                        onOpenHome = { openSection(Routes.HOME) },
                         onOpenTranslationPacks = { navController.navigate(Routes.TRANSLATION_PACKS) },
                         onStartProcessing = { navController.navigate(Routes.PROCESSING) }
                     )

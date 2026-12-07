@@ -71,7 +71,7 @@ fun ModelLibraryScreen(
     onModelClick: (String) -> Unit
 ) {
     val records by viewModel.modelRecords.collectAsState()
-    val selectedModel by viewModel.selectedModel.collectAsState()
+    val manuallySelectedModelId by viewModel.manuallySelectedModelId.collectAsState()
     val transferMsg by viewModel.modelTransferProgress.collectAsState()
     val packs by viewModel.translationPacks.collectAsState()
     val vadInstalled by viewModel.vadInstalled.collectAsState()
@@ -155,9 +155,8 @@ fun ModelLibraryScreen(
                 subtitle = if (isArabic) "اضغط على أي نموذج للاستيراد عبر SAF أو التنزيل والتحقق" else "Tap any model to import via SAF, download, verify, or export",
                 models = ModelCatalog.ALL.filter { it.engineType == EngineType.WHISPER_CPP },
                 records = records,
-                selectedModelId = selectedModel.modelId,
+                selectedModelId = manuallySelectedModelId,
                 isArabic = isArabic,
-                onActivate = { viewModel.selectModel(it) },
                 onOpenDetails = onModelClick
             )
             1 -> ModelCategoryList(
@@ -165,9 +164,8 @@ fun ModelLibraryScreen(
                 subtitle = if (isArabic) "نماذج تفريغ عربية وإنجليزية محلية عبر Sherpa-ONNX" else "Fast on-device Arabic and English ASR via Sherpa-ONNX",
                 models = ModelCatalog.ALL.filter { it.engineType == EngineType.SHERPA_MOONSHINE_AR || it.engineType == EngineType.SHERPA_MOONSHINE_EN },
                 records = records,
-                selectedModelId = selectedModel.modelId,
+                selectedModelId = manuallySelectedModelId,
                 isArabic = isArabic,
-                onActivate = { viewModel.selectModel(it) },
                 onOpenDetails = onModelClick
             )
             2 -> ModelCategoryList(
@@ -175,9 +173,8 @@ fun ModelLibraryScreen(
                 subtitle = if (isArabic) "محرك سريع متعدد اللغات عبر Sherpa-ONNX" else "Fast multilingual ASR via Sherpa-ONNX",
                 models = ModelCatalog.ALL.filter { it.engineType == EngineType.SHERPA_SENSEVOICE },
                 records = records,
-                selectedModelId = selectedModel.modelId,
+                selectedModelId = manuallySelectedModelId,
                 isArabic = isArabic,
-                onActivate = { viewModel.selectModel(it) },
                 onOpenDetails = onModelClick
             )
             4 -> LazyColumn(
@@ -222,9 +219,8 @@ private fun ModelCategoryList(
     subtitle: String,
     models: List<ModelDefinition>,
     records: Map<String, InstalledModelRecord>,
-    selectedModelId: String,
+    selectedModelId: String?,
     isArabic: Boolean,
-    onActivate: (ModelDefinition) -> Unit,
     onOpenDetails: (String) -> Unit
 ) {
     LazyColumn(
@@ -295,38 +291,11 @@ private fun ModelCategoryList(
                             }
                         }
 
-                        if (isReady) {
-                            FilledTonalButton(
-                                onClick = { onActivate(model) },
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = if (isSelected) scheme.primary else scheme.primaryContainer,
-                                    contentColor = if (isSelected) scheme.onPrimary else scheme.onPrimaryContainer
-                                )
-                            ) {
-                                if (isSelected) {
-                                    Icon(
-                                        Icons.Rounded.CheckCircle,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                                Text(
-                                    text = if (isSelected) {
-                                        if (isArabic) "محدد" else "Active"
-                                    } else {
-                                        if (isArabic) "تفعيل" else "Select"
-                                    },
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(start = if (isSelected) 6.dp else 0.dp)
-                                )
-                            }
-                        } else {
-                            StatusPill(
-                                label = localizedModelStatus(status, isArabic),
-                                color = pillColor
-                            )
-                        }
+                        StatusPill(
+                            label = if (isReady && isSelected) (if (isArabic) "مفعّل من الرئيسية" else "Active on Home")
+                                else localizedModelStatus(status, isArabic),
+                            color = pillColor
+                        )
                     }
 
                     FlowRow(

@@ -57,6 +57,7 @@ fun ProcessingSetupScreen(
     isArabic: Boolean,
     onBack: () -> Unit,
     onOpenModels: () -> Unit,
+    onOpenHome: () -> Unit,
     onOpenTranslationPacks: () -> Unit,
     onStartProcessing: () -> Unit
 ) {
@@ -66,7 +67,8 @@ fun ProcessingSetupScreen(
     var sourceLang by remember { mutableStateOf("auto") }
     var targetLang by remember { mutableStateOf("ar") }
     val scheme = MaterialTheme.colorScheme
-    val selectedReady = records[selectedModel.modelId]?.status == ModelStatus.READY
+    val manuallySelectedModelId by viewModel.manuallySelectedModelId.collectAsState()
+    val selectedReady = manuallySelectedModelId == selectedModel.modelId && records[selectedModel.modelId]?.status == ModelStatus.READY
 
     val sourceOptions = listOf(
         "auto" to (if (isArabic) "تلقائي (كشف لغة الفيديو)" else "Auto-detect"),
@@ -82,12 +84,6 @@ fun ProcessingSetupScreen(
         "zh" to (if (isArabic) "الصينية (ZH)" else "Chinese (ZH)")
     )
 
-    val modelOptions = ModelCatalog.ALL.map { m ->
-        val ready = records[m.modelId]?.status == ModelStatus.READY
-        val name = if (isArabic) m.displayNameAr else m.displayNameEn
-        val suffix = if (ready) " ✓" else if (isArabic) " (غير مثبت)" else " (Missing)"
-        m.modelId to "$name$suffix"
-    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -97,7 +93,7 @@ fun ProcessingSetupScreen(
         item {
             ScreenHeroHeader(
                 title = if (isArabic) "إعداد التفريغ والترجمة" else "Processing Setup",
-                subtitle = if (isArabic) "حدد اللغات ونموذج الذكاء الاصطناعي قبل البدء" else "Configure languages and AI model before starting",
+                subtitle = if (isArabic) "حدد اللغات وتحقق من النموذج المفعّل قبل البدء" else "Configure languages and review the active model before starting",
                 icon = Icons.Rounded.Tune,
                 trailing = {
                     IconButton(
@@ -187,18 +183,22 @@ fun ProcessingSetupScreen(
                     SetupWorkflowStepHeader(
                         step = "2",
                         icon = Icons.Rounded.AutoAwesome,
-                        title = if (isArabic) "اختيار نموذج الذكاء الاصطناعي" else "AI Recognition Model"
+                        title = if (isArabic) "نموذج الذكاء الاصطناعي المفعّل" else "Active AI Recognition Model"
                     )
 
-                    DropdownChoice(
-                        options = modelOptions,
-                        selected = selectedModel.modelId,
-                        onSelected = { id ->
-                            ModelCatalog.findById(id)?.let { viewModel.selectModel(it) }
-                        }
+                    Text(
+                        text = if (selectedReady) (if (isArabic) selectedModel.displayNameAr else selectedModel.displayNameEn)
+                            else (if (isArabic) "لم يتم تفعيل نموذج جاهز من الرئيسية" else "No ready model activated on Home"),
+                        fontWeight = FontWeight.Bold,
+                        color = scheme.onSurface
+                    )
+                    SecondaryActionButton(
+                        text = if (isArabic) "اختيار النموذج من الرئيسية" else "Choose model on Home",
+                        onClick = onOpenHome,
+                        modifier = Modifier.fillMaxWidth()
                     )
 
-                    if (selectedModel.highMemoryPolicy) {
+                    if (selectedReady && selectedModel.highMemoryPolicy) {
                         Text(
                             text = if (isArabic)
                                 "ملاحظة: هذا النموذج يتطلب ذاكرة RAM أعلى (${selectedModel.minRamMb} MB) وقد يستغرق وقتاً أطول."
@@ -240,6 +240,7 @@ fun ProcessingSetupScreen(
         item {
             PrimaryActionButton(
                 text = if (isArabic) "بدء المعالجة" else "Start Processing",
+                enabled = selectedReady,
                 onClick = {
                     if (viewModel.startProcessing(app, sourceLang, targetLang)) {
                         onStartProcessing()

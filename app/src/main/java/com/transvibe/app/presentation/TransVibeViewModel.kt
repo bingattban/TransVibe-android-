@@ -68,6 +68,9 @@ class TransVibeViewModel(private val container: AppContainer) : ViewModel() {
 
     private val _selectedModel = MutableStateFlow(ModelCatalog.findById(ModelCatalog.WHISPER_TINY_ID)!!)
     val selectedModel: StateFlow<ModelDefinition> = _selectedModel.asStateFlow()
+    // A default object is retained for compatibility; it is not an active choice.
+    private val _manuallySelectedModelId = MutableStateFlow<String?>(null)
+    val manuallySelectedModelId: StateFlow<String?> = _manuallySelectedModelId.asStateFlow()
 
     private val _inspectedMedia = MutableStateFlow<MediaInspectionResult?>(null)
     val inspectedMedia: StateFlow<MediaInspectionResult?> = _inspectedMedia.asStateFlow()
@@ -119,8 +122,10 @@ class TransVibeViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { container.preferences.setOnboardingCompleted(true) }
     }
 
-    fun selectModel(model: ModelDefinition) {
+    fun selectModelFromHome(model: ModelDefinition) {
+        if (modelRecords.value[model.modelId]?.status != ModelStatus.READY) return
         _selectedModel.value = model
+        _manuallySelectedModelId.value = model.modelId
     }
 
     fun inspectSelectedVideo(app: Application, uri: Uri) {
@@ -222,7 +227,9 @@ class TransVibeViewModel(private val container: AppContainer) : ViewModel() {
 
     fun deleteModel(modelId: String) {
         viewModelScope.launch {
-            container.modelLifecycle.deleteModel(modelId).onFailure { err ->
+            container.modelLifecycle.deleteModel(modelId).onSuccess {
+                if (_manuallySelectedModelId.value == modelId) _manuallySelectedModelId.value = null
+            }.onFailure { err ->
                 _recoveryError.value = err.message
             }
         }
@@ -263,7 +270,13 @@ class TransVibeViewModel(private val container: AppContainer) : ViewModel() {
         targetLang: String,
         resumeJobId: String? = null
     ): Boolean {
-        val preflight = DeviceMemoryPreflight.check(app, _selectedModel.value)
+        val requestedModel = _selectedModel.value
+        if (resumeJobId == null && (_manuallySelectedModelId.value != requestedModel.modelId ||
+                modelRecords.value[requestedModel.modelId]?.status != ModelStatus.READY)) {
+            _recoveryError.value = "SELECT_READY_MODEL_FROM_HOME"
+            return false
+        }
+        val preflight = DeviceMemoryPreflight.check(app, requestedModel)
         if (!preflight.compatible) {
             _recoveryError.value = preflight.warningMessage
             return false
@@ -284,7 +297,7 @@ class TransVibeViewModel(private val container: AppContainer) : ViewModel() {
                 putExtra(TransVibeProcessingService.EXTRA_MEDIA_URI, existing?.mediaUriString ?: media!!.uriString)
                 putExtra(TransVibeProcessingService.EXTRA_MEDIA_TITLE, existing?.mediaTitle ?: media!!.displayName)
                 putExtra(TransVibeProcessingService.EXTRA_TRACK_INDEX, existing?.selectedAudioTrackIndex ?: _selectedTrackIndex.value)
-                putExtra(TransVibeProcessingService.EXTRA_MODEL_ID, existing?.selectedModelId ?: _selectedModel.value.modelId)
+                putExtra(TransVibeProcessingService.EXTRA_MODEL_ID, existing?.selectedModelId ?: requestedModel.modelId)
                 putExtra(TransVibeProcessingService.EXTRA_SOURCE_LANG, existing?.sourceLanguageSetting ?: sourceLang)
                 putExtra(TransVibeProcessingService.EXTRA_TARGET_LANG, existing?.targetLanguageSetting ?: targetLang)
             }

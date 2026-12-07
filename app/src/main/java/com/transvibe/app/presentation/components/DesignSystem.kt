@@ -36,6 +36,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -69,27 +72,22 @@ fun GlassCard(
 ) {
     val shape = RoundedCornerShape(22.dp)
     val scheme = MaterialTheme.colorScheme
-    val borderColor = if (highlighted) {
-        scheme.primary.copy(alpha = 0.58f)
-    } else {
-        scheme.outlineVariant.copy(alpha = 0.52f)
-    }
+    val isDark = scheme.background.luminance() < 0.5f
     val baseModifier = modifier.fillMaxWidth()
     if (highlighted) {
+        val borderBrush = Brush.linearGradient(listOf(
+            scheme.primary.copy(alpha = if (isDark) 0.65f else 0.55f),
+            scheme.tertiary.copy(alpha = if (isDark) 0.32f else 0.25f)
+        ))
         Box(
-            modifier = baseModifier
-                .clip(shape)
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            scheme.primaryContainer.copy(alpha = 0.36f),
-                            scheme.surfaceContainerLow,
-                            scheme.tertiaryContainer.copy(alpha = 0.16f)
-                        )
-                    )
-                )
-                .border(1.25.dp, borderColor, shape)
-        ) { content() }
+            modifier = baseModifier.clip(shape).background(Brush.linearGradient(listOf(
+                scheme.primaryContainer.copy(alpha = if (isDark) 0.34f else 0.45f),
+                scheme.surfaceContainerLow,
+                scheme.tertiaryContainer.copy(alpha = if (isDark) 0.14f else 0.20f)
+            ))).border(1.25.dp, borderBrush, shape)
+        ) {
+            CompositionLocalProvider(LocalContentColor provides scheme.onSurface) { content() }
+        }
     } else {
         OutlinedCard(
             modifier = baseModifier,
@@ -98,8 +96,8 @@ fun GlassCard(
                 containerColor = scheme.surfaceContainerLow,
                 contentColor = scheme.onSurface
             ),
-            elevation = CardDefaults.outlinedCardElevation(defaultElevation = 0.dp),
-            border = BorderStroke(1.dp, borderColor)
+            elevation = CardDefaults.outlinedCardElevation(defaultElevation = if (isDark) 0.dp else 1.5.dp),
+            border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = if (isDark) 0.72f else 0.85f))
         ) { content() }
     }
 }
@@ -135,13 +133,13 @@ fun ScreenHeroHeader(
                         Brush.linearGradient(
                             listOf(
                                 scheme.primary.copy(alpha = 0.24f),
-                                scheme.primaryContainer.copy(alpha = 0.72f)
+                                scheme.primaryContainer.copy(alpha = 0.78f)
                             )
                         )
                     )
                     .border(
                         1.dp,
-                        scheme.primary.copy(alpha = 0.32f),
+                        scheme.primary.copy(alpha = 0.36f),
                         RoundedCornerShape(14.dp)
                     ),
                 contentAlignment = Alignment.Center
@@ -335,7 +333,11 @@ fun SecondaryActionButton(
         enabled = enabled,
         modifier = modifier.heightIn(min = 48.dp),
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.45f),
+            contentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f))
     ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))

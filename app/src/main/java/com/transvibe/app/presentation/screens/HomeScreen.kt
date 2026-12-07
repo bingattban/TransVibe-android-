@@ -58,6 +58,8 @@ import com.transvibe.app.BuildConfig
 import com.transvibe.app.domain.JobState
 import com.transvibe.app.domain.ModelStatus
 import com.transvibe.app.domain.ProcessingProgress
+import com.transvibe.app.models.ModelCatalog
+import com.transvibe.app.presentation.components.DropdownChoice
 import com.transvibe.app.nativebridge.WhisperNativeBridge
 import com.transvibe.app.persistence.JobEntity
 import com.transvibe.app.presentation.TransVibeViewModel
@@ -89,7 +91,10 @@ fun HomeScreen(
     val inspectedMedia by viewModel.inspectedMedia.collectAsState()
     val progress by viewModel.processingProgress.collectAsState()
     val readyCount = records.values.count { it.status == ModelStatus.READY }
-    val resourcesReady = readyCount > 0 && WhisperNativeBridge.isAvailable()
+    val manuallySelectedModelId by viewModel.manuallySelectedModelId.collectAsState()
+    val installedModels = ModelCatalog.ALL.filter { records[it.modelId]?.status == ModelStatus.READY }
+    val activeModel = installedModels.firstOrNull { it.modelId == manuallySelectedModelId }
+    val resourcesReady = activeModel != null
     val isBusy = progress?.state in setOf(
         JobState.CREATED,
         JobState.QUEUED,
@@ -156,6 +161,37 @@ fun HomeScreen(
                     isArabic = isArabic,
                     onManageModels = onModels
                 )
+            }
+
+            item {
+                GlassCard(highlighted = activeModel != null) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(if (isArabic) "نموذج التعرف الصوتي النشط" else "Active recognition model",
+                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                        if (installedModels.isEmpty()) {
+                            Text(if (isArabic) "لا توجد نماذج جاهزة. ثبّت نموذجاً من المكتبة أولاً." else "No ready models. Install a model from the library first.",
+                                color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        } else if (isBusy) {
+                            Text(activeModel?.let { if (isArabic) it.displayNameAr else it.displayNameEn }
+                                ?: (if (isArabic) "المعالجة جارية" else "Processing in progress"))
+                        } else {
+                            val options = (if (activeModel == null) listOf("" to (if (isArabic) "اختر نموذجاً لتفعيله" else "Choose a model to activate")) else emptyList()) +
+                                installedModels.map { it.modelId to (if (isArabic) it.displayNameAr else it.displayNameEn) }
+                            DropdownChoice(options = options, selected = activeModel?.modelId.orEmpty(), onSelected = { id ->
+                                installedModels.firstOrNull { it.modelId == id }?.let { viewModel.selectModelFromHome(it) }
+                            })
+                        }
+                        StatusPill(
+                            label = if (activeModel != null) (if (isArabic) "مفعّل" else "Active") else (if (isArabic) "غير مفعّل" else "Not active"),
+                            color = if (activeModel != null) LocalStatusColors.current.ready else LocalStatusColors.current.warning
+                        )
+                        SecondaryActionButton(text = if (isArabic) "إدارة النماذج" else "Manage models", onClick = onModels,
+                            icon = Icons.Rounded.Tune, modifier = Modifier.fillMaxWidth())
+                    }
+                }
             }
 
             item {
@@ -305,11 +341,11 @@ private fun ReadinessHeroCard(
                 )
                 Text(
                     text = if (resourcesReady) {
-                        if (isArabic) "النماذج المثبتة: $readyCount من 7 — المحرك الأصلي متصل"
-                        else "$readyCount of 7 models ready — native engine active"
+                        if (isArabic) "النماذج الجاهزة: $readyCount من ${ModelCatalog.ALL.size} — تم اختيار نموذج"
+                        else "$readyCount of ${ModelCatalog.ALL.size} models ready — model selected"
                     } else {
-                        if (isArabic) "ثبّت نموذج تعرف صوتي واحد على الأقل من مكتبة النماذج"
-                        else "Install at least one ASR model from the Model Library"
+                        if (isArabic) "اختر نموذجاً جاهزاً من الشاشة الرئيسية"
+                        else "Select a ready model on the home screen"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
