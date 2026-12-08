@@ -1,20 +1,12 @@
 package com.transvibe.app.subtitles
 
 import android.content.Context
-import android.graphics.Color
 import android.net.Uri
 import android.os.SystemClock
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.AbsoluteSizeSpan
-import android.text.style.BackgroundColorSpan
-import android.text.style.ForegroundColorSpan
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.OverlayEffect
-import androidx.media3.effect.OverlaySettings
-import androidx.media3.effect.TextOverlay
 import androidx.media3.effect.TextureOverlay
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
@@ -61,24 +53,7 @@ internal class Media3BurnInRenderer(context: Context) {
                 val before = usedHeap()
                 val pssBefore = withContext(Dispatchers.IO) { processPssKiB() }
                 withContext(Dispatchers.Main.immediate) {
-                    val visible = OverlaySettings.Builder()
-                        .setBackgroundFrameAnchor(0f, -0.75f).build()
-                    val hidden = OverlaySettings.Builder().setAlphaScale(0f).build()
-                    val overlay = object : TextOverlay() {
-                        private var lastText: String? = null
-                        private var lastSpan: SpannableString? = null
-                        override fun getText(presentationTimeUs: Long): SpannableString {
-                            val text = timeline.textAt(presentationTimeUs)
-                            if (lastSpan != null && text == lastText) return checkNotNull(lastSpan)
-                            return SpannableString(text ?: " ").apply {
-                                setSpan(AbsoluteSizeSpan(32), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                                setSpan(ForegroundColorSpan(Color.WHITE), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                                setSpan(BackgroundColorSpan(Color.BLACK), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                            }.also { lastText = text; lastSpan = it }
-                        }
-                        override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings =
-                            if (timeline.textAt(presentationTimeUs) == null) hidden else visible
-                    }
+                    val overlay = BidiSubtitleBitmapOverlay(timeline)
                     val edited = EditedMediaItem.Builder(MediaItem.fromUri(uri))
                         .setEffects(Effects(emptyList(), listOf(OverlayEffect(ImmutableList.of<TextureOverlay>(overlay)))))
                         .build()
