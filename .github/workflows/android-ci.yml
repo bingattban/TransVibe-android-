@@ -224,5 +224,12 @@ jobs:
           merged_sha="$(jq -r '.merge_commit_sha // empty' <<< "$pr")"
           test -n "$merged_sha"
           echo "MERGED_MAIN_SHA=$merged_sha" >> "$GITHUB_ENV"
+      # Each job has an independent workspace. Fetch the exact verified merge
+      # commit before using its checked-in dispatch helper; never use a moving main ref.
+      - name: Checkout verified merged commit for dispatch helper
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.MERGED_MAIN_SHA }}
+          persist-credentials: false
       - name: Trigger post-merge build against merged main SHA
         run: bash tools/dispatch_post_merge_build.sh
