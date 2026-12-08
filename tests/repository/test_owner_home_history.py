@@ -8,10 +8,15 @@ class OwnerHomeHistory(unittest.TestCase):
     def test_home_uses_catalog_total_and_real_thumbnails(self):
         s = (UI / "HomeScreen.kt").read_text(encoding="utf-8")
         for token in ("ModelCatalog.ALL.size", "VideoThumbnailBox(", "mediaUriString = job.mediaUriString",
-                      "onPick = onNewVideo", "onProceedSetup = onSetup", "BuildConfig.ENABLE_BENCHMARK_PANEL",
+                      "onNewVideo(uri.toString())", "onProceedSetup = onSetup", "ActivityResultContracts.OpenDocument()",
                       "BuildConfig.DIAGNOSTIC_NATIVE_BUILD_SKIPPED", "onOpenJob(job.jobId)"):
             self.assertIn(token, s)
         self.assertNotIn("$readyCount/7", s)
+        # Reference moves the debug/preview benchmark to Settings, not Home.
+        self.assertNotIn("BuildConfig.ENABLE_BENCHMARK_PANEL", s)
+        settings = (UI / "SettingsScreen.kt").read_text(encoding="utf-8")
+        self.assertIn("BuildConfig.ENABLE_BENCHMARK_PANEL", settings)
+        self.assertIn("onClick = onBenchmark", settings)
 
     def test_search_combines_status_and_name_or_model(self):
         s = (UI / "HistoryScreen.kt").read_text(encoding="utf-8")
