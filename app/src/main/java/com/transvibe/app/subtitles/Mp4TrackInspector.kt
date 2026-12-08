@@ -35,8 +35,7 @@ internal object Mp4TrackInspector {
                     extractor.selectTrack(track)
                     try {
                         extractor.seekTo(0L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
-                        if (extractor.sampleTrackIndex == track && extractor.sampleTime >= 0L &&
-                            extractor.sampleSize > 0L) {
+                        if (extractor.sampleTrackIndex == track && extractor.sampleTime >= 0L) {
                             if (isVideo) videoSamples++ else audioSamples++
                         }
                     } finally {
