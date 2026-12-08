@@ -33,7 +33,10 @@ class OwnerHomeHistory(unittest.TestCase):
                       "pendingDelete = selected", "ids.forEach { viewModel.deleteJob(it) }"):
             self.assertIn(token, s)
         self.assertNotIn("else jobs.mapTo", s)
-        self.assertNotIn("showSnackbar(", s)
+        # Success notification is now allowed only after the observed list confirms deletion.
+        self.assertEqual(s.count("showSnackbar("), 1)
+        self.assertLess(s.index("jobs.none { it.jobId in ids }"), s.index("showSnackbar("))
+        self.assertLess(s.index("showSnackbar("), s.index("ids.forEach { viewModel.deleteJob(it) }"))
 
 if __name__ == "__main__":
     unittest.main()

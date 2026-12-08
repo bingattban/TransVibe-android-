@@ -54,6 +54,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -72,6 +73,7 @@ import com.transvibe.app.persistence.JobEntity
 import com.transvibe.app.presentation.TransVibeViewModel
 import com.transvibe.app.presentation.components.EmptyStateIllustration
 import com.transvibe.app.presentation.components.GlassCard
+import com.transvibe.app.presentation.components.LocalAppSnackbar
 import com.transvibe.app.presentation.components.MetadataBadge
 import com.transvibe.app.presentation.components.ScreenHeroHeader
 import com.transvibe.app.presentation.components.ScrollablePillTabs
@@ -88,6 +90,19 @@ fun HistoryScreen(
 ) {
     val app = LocalContext.current.applicationContext as Application
     val jobs by viewModel.jobs.collectAsState(initial = emptyList())
+    val showSnackbar = LocalAppSnackbar.current
+    var awaitingDeletion by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // Only report deletion after the observed database list no longer contains the requested IDs.
+    LaunchedEffect(jobs, awaitingDeletion, isArabic) {
+        val ids = awaitingDeletion
+        if (ids.isNotEmpty() && jobs.none { it.jobId in ids }) {
+            awaitingDeletion = emptySet()
+            showSnackbar(
+                if (ids.size == 1) (if (isArabic) "تم حذف المشروع من السجل" else "Project deleted")
+                else (if (isArabic) "تم حذف ${ids.size} مشاريع" else "Deleted ${ids.size} projects")
+            )
+        }
+    }
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var pendingDelete by remember { mutableStateOf<Set<String>?>(null) }
     var filter by remember { mutableIntStateOf(0) }
@@ -146,6 +161,7 @@ fun HistoryScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
+                        awaitingDeletion = awaitingDeletion + ids.intersect(jobs.map { it.jobId }.toSet())
                         ids.forEach { viewModel.deleteJob(it) }
                         selected = selected - ids
                         pendingDelete = null
