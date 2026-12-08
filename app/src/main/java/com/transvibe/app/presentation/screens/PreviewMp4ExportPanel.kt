@@ -140,6 +140,21 @@ private fun PreviewMp4ExportContent(
                 }
             }
         ) { Text(if (isArabic) "تجهيز MP4 التجريبي" else "Render experimental MP4") }
+        ready?.output?.measurements?.let { m ->
+            val unavailable = if (isArabic) "غير متاح" else "Unavailable"
+            fun ms(value: Long?): String = value?.let { "${it / 1000.0} ms" } ?: unavailable
+            fun kib(value: Long?): String = value?.let { "$it KiB" } ?: unavailable
+            val rtf = String.format(java.util.Locale.ROOT, "%.3f", m.realTimeFactor)
+            Text(if (isArabic) "معامل زمن التصدير: $rtf" else "Render RTF: $rtf")
+            Text(if (isArabic) "PSS قبل وبعد (ليست الذروة): ${kib(m.pssBeforeKiB)} / ${kib(m.pssAfterKiB)}"
+                else "PSS before/after (not peak): ${kib(m.pssBeforeKiB)} / ${kib(m.pssAfterKiB)}")
+            Text(if (isArabic) "فرق مدة الفيديو: ${ms(m.timing?.videoDeltaUs)}؛ الصوت: ${ms(m.timing?.audioDeltaUs)}"
+                else "Video duration delta: ${ms(m.timing?.videoDeltaUs)}; audio: ${ms(m.timing?.audioDeltaUs)}")
+            Text(if (isArabic) "فرق مدة مساري الناتج: ${ms(m.timing?.outputTrackDurationGapUs)}"
+                else "Output audio minus video duration: ${ms(m.timing?.outputTrackDurationGapUs)}")
+            Text(if (isArabic) "فروق المدة من بيانات الملف ولا تثبت تزامن الصوت والترجمة."
+                else "Metadata duration differences do not establish audio/subtitle synchronization.")
+        }
         if (ready != null) {
             Button(enabled = !busy && !picking && eligible, onClick = {
                 ready?.takeIf { currentJob() && !busy && !picking }?.let {
