@@ -21,6 +21,19 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Require development head to contain latest main before expensive tests
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          git merge-base --is-ancestor origin/main "$EXPECTED_SHA" || {
+            echo "::error::Development branch is behind main. Synchronize this branch, then run all tests on the new head."
+            exit 1
+          }
       - name: Require complete app
         run: |
           set -euo pipefail
@@ -216,6 +229,8 @@ jobs:
           test "$(jq -r .base.ref <<< "$pr")" = main
           test "$(jq -r .draft <<< "$pr")" = false
           if [ "$(jq -r .merged <<< "$pr")" != true ]; then
+            behind="$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$EXPECTED_SHA" --jq .behind_by)"
+            test "$behind" = 0 || { echo "::error::main advanced during testing; synchronize and retest before merge"; exit 1; }
             gh pr merge "$PR_NUMBER" -R "$GITHUB_REPOSITORY" --squash --match-head-commit "$EXPECTED_SHA"
           fi
           pr="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")"
@@ -224,5 +239,12 @@ jobs:
           merged_sha="$(jq -r '.merge_commit_sha // empty' <<< "$pr")"
           test -n "$merged_sha"
           echo "MERGED_MAIN_SHA=$merged_sha" >> "$GITHUB_ENV"
+      # Each job has an independent workspace. Fetch the exact verified merge
+      # commit before using its checked-in dispatch helper; never use a moving main ref.
+      - name: Checkout verified merged commit for dispatch helper
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.MERGED_MAIN_SHA }}
+          persist-credentials: false
       - name: Trigger post-merge build against merged main SHA
         run: bash tools/dispatch_post_merge_build.sh

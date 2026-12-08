@@ -51,12 +51,15 @@ internal class Media3BurnInRenderer(context: Context) {
             require(uri.scheme in setOf("content", "file")) { "MP4_LOCAL_MEDIA_REQUIRED" }
             require(VideoBurnInPreflight.rejection("render", "render", "render",
                 uri.toString(), durationUs, true, snapshot) == null) { "MP4_INVALID_INPUT" }
+            val sourceTracks = Mp4TrackInspector.source(app, uri)
+            Mp4TrackVerification.requireVideoSource(sourceTracks)
             val timeline = BurnInTimeline(snapshot)
             val temp = File.createTempFile("burn-in-", ".mp4", app.cacheDir)
             var keep = false
             try {
                 val start = SystemClock.elapsedRealtime()
                 val before = usedHeap()
+                val pssBefore = withContext(Dispatchers.IO) { processPssKiB() }
                 withContext(Dispatchers.Main.immediate) {
                     val visible = OverlaySettings.Builder()
                         .setBackgroundFrameAnchor(0f, -0.75f).build()
@@ -107,9 +110,12 @@ internal class Media3BurnInRenderer(context: Context) {
                     }
                 }
                 check(temp.isFile && temp.length() > 0L) { "MP4_EMPTY_OUTPUT" }
+                Mp4TrackVerification.requireOutput(sourceTracks, Mp4TrackInspector.output(temp))
+                val pssAfter = withContext(Dispatchers.IO) { processPssKiB() }
                 val result = Output(temp, BurnInMeasurements(
                     SystemClock.elapsedRealtime() - start, durationUs,
-                    before, usedHeap(), temp.length()
+                    before, usedHeap(), temp.length(),
+                    pssBeforeKiB = pssBefore, pssAfterKiB = pssAfter
                 ))
                 keep = true
                 result
@@ -117,6 +123,9 @@ internal class Media3BurnInRenderer(context: Context) {
                 if (!keep) temp.delete()
             }
         }
+
+    private fun processPssKiB(): Long? =
+        runCatching { android.os.Debug.getPss() }.getOrNull()?.takeIf { it > 0L }
 
     private fun usedHeap(): Long = Runtime.getRuntime().let { it.totalMemory() - it.freeMemory() }
 }
