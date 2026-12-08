@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -75,7 +76,8 @@ fun ModelLibraryScreen(
     viewModel: TransVibeViewModel,
     isArabic: Boolean,
     onBack: () -> Unit,
-    onModelClick: (String) -> Unit
+    initialSection: Int = 0,
+    showBack: Boolean = false
 ) {
     val showSnackbar = LocalAppSnackbar.current
     val records by viewModel.modelRecords.collectAsState()
@@ -86,7 +88,7 @@ fun ModelLibraryScreen(
     val vadPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.installVadModel(uri)
     }
-    var section by rememberSaveable { mutableIntStateOf(0) }
+    var section by rememberSaveable { mutableIntStateOf(initialSection) }
     var inspectedModelId by rememberSaveable { mutableStateOf<String?>(null) }
 
     val sections = listOf(
@@ -112,7 +114,18 @@ fun ModelLibraryScreen(
             ScreenHeroHeader(
                 title = if (isArabic) "إدارة النماذج" else "Model Manager",
                 subtitle = if (isArabic) "النماذج المعتمدة (${ModelCatalog.ALL.size}) وحزم الترجمة المحلية" else "Manage ${ModelCatalog.ALL.size} supported models & translation packs",
-                icon = Icons.Rounded.Tune
+                icon = Icons.Rounded.Tune,
+                leading = if (showBack) {
+                    {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = if (isArabic) "رجوع" else "Back",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                } else null
             )
 
             ScrollablePillTabs(
@@ -249,11 +262,7 @@ fun ModelLibraryScreen(
                 modelId = activeModelId,
                 viewModel = viewModel,
                 isArabic = isArabic,
-                onDismiss = { inspectedModelId = null },
-                onOpenFullScreen = {
-                    inspectedModelId = null
-                    onModelClick(activeModelId)
-                }
+                onDismiss = { inspectedModelId = null }
             )
         }
     }

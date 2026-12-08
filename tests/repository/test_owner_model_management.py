@@ -9,7 +9,7 @@ class OwnerModelManagement(unittest.TestCase):
         s = (UI / "ModelLibraryScreen.kt").read_text(encoding="utf-8")
         for token in ("ModelCatalog.ALL.size", "ModalBottomSheet(", "skipPartiallyExpanded = true",
                       "rememberSaveable { mutableStateOf<String?>(null) }", "ModelDetailsSheetContent(",
-                      "onDismiss = { inspectedModelId = null }", "onModelClick(activeModelId)",
+                      "onDismiss = { inspectedModelId = null }", "mutableIntStateOf(initialSection)",
                       "records[it.modelId]?.status == ModelStatus.READY", "viewModel.selectModel(it)",
                       "viewModel.refreshTranslationPacks()", "viewModel.refreshVadModel()",
                       "viewModel.installVadModel(null)", "TranslationPacksListContent("):

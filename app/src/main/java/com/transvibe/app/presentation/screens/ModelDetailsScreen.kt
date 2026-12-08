@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -67,8 +68,7 @@ fun ModelDetailsScreen(
     viewModel: TransVibeViewModel,
     isArabic: Boolean,
     onBack: () -> Unit,
-    inSheet: Boolean = false,
-    onOpenFullScreen: (() -> Unit)? = null
+    inSheet: Boolean = false
 ) {
     val model = ModelCatalog.findById(modelId) ?: return
     val records by viewModel.modelRecords.collectAsState()
@@ -101,38 +101,60 @@ fun ModelDetailsScreen(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+        modifier = if (inSheet) Modifier.fillMaxWidth().navigationBarsPadding() else Modifier.fillMaxSize(),
+        contentPadding = if (inSheet) PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp)
+            else PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item {
-            ScreenHeroHeader(
-                title = if (isArabic) model.displayNameAr else model.displayNameEn,
-                subtitle = model.physicalFileName,
-                icon = Icons.Rounded.Tune,
-                leading = {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(scheme.surfaceContainer)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = if (inSheet) (if (isArabic) "إغلاق" else "Close") else (if (isArabic) "رجوع" else "Back"),
-                            tint = scheme.onSurface
+        if (inSheet) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = if (isArabic) model.displayNameAr else model.displayNameEn,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = scheme.onSurface
+                        )
+                        Text(
+                            text = model.physicalFileName,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = scheme.primary,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
+                    StatusPill(
+                        label = localizedModelStatus(status, isArabic),
+                        color = statusColor,
+                        icon = if (status == ModelStatus.READY) Icons.Rounded.CheckCircle else null
+                    )
                 }
-            )
-        }
-        if (inSheet && onOpenFullScreen != null) {
+            }
+        } else {
             item {
-                SecondaryActionButton(
-                    text = if (isArabic) "عرض التفاصيل بملء الشاشة" else "Open full details",
-                    onClick = onOpenFullScreen,
-                    modifier = Modifier.fillMaxWidth()
+                ScreenHeroHeader(
+                    title = if (isArabic) model.displayNameAr else model.displayNameEn,
+                    subtitle = model.physicalFileName,
+                    icon = Icons.Rounded.Tune,
+                    leading = {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(scheme.surfaceContainer)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = if (inSheet) (if (isArabic) "إغلاق" else "Close") else (if (isArabic) "رجوع" else "Back"),
+                                tint = scheme.onSurface
+                            )
+                        }
+                    }
                 )
             }
         }
@@ -145,7 +167,7 @@ fun ModelDetailsScreen(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
+                    if (!inSheet) Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -175,7 +197,7 @@ fun ModelDetailsScreen(
                     HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.4f))
 
                     DetailRow(if (isArabic) "المعرّف" else "ID", model.modelId)
-                    DetailRow(if (isArabic) "الملف المطلوب" else "File", model.physicalFileName)
+                    if (!inSheet) DetailRow(if (isArabic) "الملف المطلوب" else "File", model.physicalFileName)
                     DetailRow(if (isArabic) "المحرك" else "Engine", model.engineType.name)
                     DetailRow(if (isArabic) "اللغات" else "Languages", model.supportedLanguages.joinToString(", "))
                     DetailRow("SHA-256", rec?.localSha256 ?: (if (isArabic) "لم يُحسب بعد" else "Not computed yet"))
@@ -344,16 +366,14 @@ internal fun ModelDetailsSheetContent(
     modelId: String,
     viewModel: TransVibeViewModel,
     isArabic: Boolean,
-    onDismiss: () -> Unit,
-    onOpenFullScreen: () -> Unit
+    onDismiss: () -> Unit
 ) {
     ModelDetailsScreen(
         modelId = modelId,
         viewModel = viewModel,
         isArabic = isArabic,
         onBack = onDismiss,
-        inSheet = true,
-        onOpenFullScreen = onOpenFullScreen
+        inSheet = true
     )
 }
 

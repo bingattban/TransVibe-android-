@@ -88,7 +88,6 @@ import com.transvibe.app.presentation.screens.ProcessingSetupScreen
 import com.transvibe.app.presentation.screens.RecoveryDialog
 import com.transvibe.app.presentation.screens.ResultsEditorScreen
 import com.transvibe.app.presentation.screens.SettingsScreen
-import com.transvibe.app.presentation.screens.TranslationPacksScreen
 import com.transvibe.app.presentation.screens.VideoPickerScreen
 import com.transvibe.app.presentation.screens.WelcomeScreen
 import com.transvibe.app.presentation.components.LocalAppSnackbar
@@ -266,8 +265,7 @@ fun TransVibeNavGraph(
                     ModelLibraryScreen(
                         viewModel = viewModel,
                         isArabic = isArabic,
-                        onBack = { navController.popBackStack() },
-                        onModelClick = { modelId -> navController.navigate("model_details/$modelId") }
+                        onBack = { navController.popBackStack() }
                     )
                 }
                 composable(
@@ -283,10 +281,13 @@ fun TransVibeNavGraph(
                     )
                 }
                 composable(Routes.TRANSLATION_PACKS) {
-                    TranslationPacksScreen(
+                    // Use the reference's integrated pack tab without dropping the setup back stack.
+                    ModelLibraryScreen(
                         viewModel = viewModel,
                         isArabic = isArabic,
-                        onBack = { navController.popBackStack() }
+                        onBack = { navController.popBackStack() },
+                        initialSection = 3,
+                        showBack = true
                     )
                 }
                 composable(Routes.PICKER) {
