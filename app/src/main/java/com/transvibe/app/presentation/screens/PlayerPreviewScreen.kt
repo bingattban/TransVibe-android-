@@ -1247,9 +1247,10 @@ private fun StudioExportAndDetailsTab(
                         icon = Icons.Rounded.SaveAlt,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    PreviewMp4ExportPanel(jobId, viewModel, isArabic, canExport && exportMedia?.state == "COMPLETED")
                     Text(
-                        text = if (isArabic) "دمج الترجمة داخل الفيديو غير متاح حاليًا؛ ملفات SRT وVTT متاحة."
-                        else "Video burn-in is not currently available; SRT and VTT export are available.",
+                        text = if (isArabic) "تصدير MP4 النهائي غير معتمد بعد؛ ملفات SRT وVTT متاحة."
+                        else "Production MP4 burn-in is not yet approved; SRT and VTT export are available.",
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant
                     )
