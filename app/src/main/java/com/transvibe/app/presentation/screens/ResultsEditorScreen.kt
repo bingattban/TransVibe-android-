@@ -261,6 +261,8 @@ fun ResultsEditorScreen(
                         )
                     }
 
+                    PreviewMp4ExportPanel(jobId, viewModel, isArabic, canExport && exportMedia?.state == "COMPLETED")
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
