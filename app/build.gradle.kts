@@ -259,6 +259,9 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.media3.common)
+    // Keep the candidate renderer aligned with the existing Media3 player version.
+    implementation("androidx.media3:media3-transformer:${libs.versions.media3.get()}")
+    implementation("androidx.media3:media3-effect:${libs.versions.media3.get()}")
 
     implementation(libs.mlkit.common)
     implementation(libs.mlkit.translate)
