@@ -58,6 +58,7 @@ import com.transvibe.app.models.ModelCatalog
 import com.transvibe.app.persistence.UserPreferences
 import com.transvibe.app.presentation.TransVibeViewModel
 import com.transvibe.app.presentation.components.GlassCard
+import com.transvibe.app.presentation.components.LocalAppSnackbar
 import com.transvibe.app.presentation.components.ScreenHeroHeader
 import com.transvibe.app.presentation.components.SecondaryActionButton
 import com.transvibe.app.presentation.components.SegmentedPillSelector
@@ -74,6 +75,7 @@ fun SettingsScreen(
 ) {
     val app = LocalContext.current.applicationContext as Application
     val cacheMb by viewModel.cacheSizeMb.collectAsState()
+    val showSnackbar = LocalAppSnackbar.current
     val prefs by viewModel.preferences.collectAsState(initial = UserPreferences())
     var diagPreview by remember { mutableStateOf<String?>(null) }
     val scheme = MaterialTheme.colorScheme
@@ -213,7 +215,11 @@ fun SettingsScreen(
                 }
                 SecondaryActionButton(
                     text = if (isArabic) "مسح الملفات المؤقتة" else "Clear Temp Cache",
-                    onClick = { viewModel.clearAppCache(app) },
+                    onClick = {
+                        viewModel.clearAppCache(app)
+                        // The current ViewModel API schedules asynchronous work without an acknowledgement.
+                        showSnackbar(if (isArabic) "تم طلب مسح الملفات المؤقتة" else "Temp cache cleanup requested")
+                    },
                     icon = Icons.Rounded.DeleteSweep,
                     modifier = Modifier.fillMaxWidth()
                 )
