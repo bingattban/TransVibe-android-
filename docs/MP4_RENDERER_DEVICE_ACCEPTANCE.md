@@ -11,3 +11,7 @@ This change introduces an isolated Media3 Transformer candidate, using the exist
 - Run airplane-mode translation with predownloaded packs; separately accept each ASR model per owner policy.
 
 Do not mark this feature accepted based on JVM tests or signed APKs alone.
+
+## Track verification and process memory observations
+- Before rendering, MediaExtractor must find a source video track with a sample. After rendering, it must find an output video track with a sample, and an audio sample when the source has an audio sample. Rejected output is discarded before handoff. This does not prove complete decoding, duration, synchronization, language selection or visual quality.
+- PSS before/after the render is sampled in KiB when available; it is process-wide and not a measured peak. The existing Java heap and elapsed/output metrics are unchanged in purpose. Device acceptance must still record sampled peak PSS and thermal/battery behavior.
