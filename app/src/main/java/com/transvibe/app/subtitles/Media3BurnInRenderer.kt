@@ -15,6 +15,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.OverlaySettings
 import androidx.media3.effect.TextOverlay
+import androidx.media3.effect.TextureOverlay
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.Effects
@@ -76,7 +77,7 @@ internal class Media3BurnInRenderer(context: Context) {
                             if (timeline.textAt(presentationTimeUs) == null) hidden else visible
                     }
                     val edited = EditedMediaItem.Builder(MediaItem.fromUri(uri))
-                        .setEffects(Effects(emptyList(), listOf(OverlayEffect(ImmutableList.of(overlay)))))
+                        .setEffects(Effects(emptyList(), listOf(OverlayEffect(ImmutableList.of<TextureOverlay>(overlay)))))
                         .build()
                     var transformer: Transformer? = null
                     var completed = false
