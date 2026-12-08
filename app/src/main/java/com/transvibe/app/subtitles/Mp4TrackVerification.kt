@@ -5,12 +5,16 @@ internal data class Mp4TrackSummary(
     val videoTracks: Int,
     val audioTracks: Int,
     val videoTracksWithSamples: Int,
-    val audioTracksWithSamples: Int
+    val audioTracksWithSamples: Int,
+    val maxVideoDurationUs: Long? = null,
+    val maxAudioDurationUs: Long? = null
 ) {
     init {
         require(videoTracks >= 0 && audioTracks >= 0)
         require(videoTracksWithSamples in 0..videoTracks)
         require(audioTracksWithSamples in 0..audioTracks)
+        require(maxVideoDurationUs == null || maxVideoDurationUs > 0L)
+        require(maxAudioDurationUs == null || maxAudioDurationUs > 0L)
     }
 }
 

@@ -25,24 +25,36 @@ internal object Mp4TrackInspector {
                 var audio = 0
                 var videoSamples = 0
                 var audioSamples = 0
+                var maxVideoDurationUs: Long? = null
+                var maxAudioDurationUs: Long? = null
                 for (track in 0 until extractor.trackCount) {
                     ensureActive()
-                    val mime = extractor.getTrackFormat(track).getString(MediaFormat.KEY_MIME) ?: continue
+                    val format = extractor.getTrackFormat(track)
+                    val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
                     val isVideo = mime.startsWith("video/")
                     val isAudio = mime.startsWith("audio/")
                     if (!isVideo && !isAudio) continue
                     if (isVideo) video++ else audio++
+                    val duration = if (format.containsKey(MediaFormat.KEY_DURATION))
+                        format.getLong(MediaFormat.KEY_DURATION).takeIf { it > 0L } else null
                     extractor.selectTrack(track)
                     try {
                         extractor.seekTo(0L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
                         if (extractor.sampleTrackIndex == track && extractor.sampleTime >= 0L) {
-                            if (isVideo) videoSamples++ else audioSamples++
+                            if (isVideo) {
+                                videoSamples++
+                                if (duration != null) maxVideoDurationUs = maxOf(maxVideoDurationUs ?: 0L, duration)
+                            } else {
+                                audioSamples++
+                                if (duration != null) maxAudioDurationUs = maxOf(maxAudioDurationUs ?: 0L, duration)
+                            }
                         }
                     } finally {
                         extractor.unselectTrack(track)
                     }
                 }
-                Mp4TrackSummary(video, audio, videoSamples, audioSamples)
+                Mp4TrackSummary(video, audio, videoSamples, audioSamples,
+                    maxVideoDurationUs, maxAudioDurationUs)
             } finally {
                 extractor.release()
             }

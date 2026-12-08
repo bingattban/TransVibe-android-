@@ -18,7 +18,8 @@ internal data class BurnInMeasurements(
     val heapAfterBytes: Long,
     val outputBytes: Long,
     val pssBeforeKiB: Long? = null,
-    val pssAfterKiB: Long? = null
+    val pssAfterKiB: Long? = null,
+    val timing: Mp4TimingObservation? = null
 ) {
     val realTimeFactor: Double
         get() = elapsedMs.toDouble() * 1000.0 / mediaDurationUs

@@ -110,12 +110,16 @@ internal class Media3BurnInRenderer(context: Context) {
                     }
                 }
                 check(temp.isFile && temp.length() > 0L) { "MP4_EMPTY_OUTPUT" }
-                Mp4TrackVerification.requireOutput(sourceTracks, Mp4TrackInspector.output(temp))
+                val outputTracks = Mp4TrackInspector.output(temp)
+                Mp4TrackVerification.requireOutput(sourceTracks, outputTracks)
+                val timing = Mp4TimingObservation(sourceTracks.maxVideoDurationUs,
+                    outputTracks.maxVideoDurationUs, sourceTracks.maxAudioDurationUs,
+                    outputTracks.maxAudioDurationUs)
                 val pssAfter = withContext(Dispatchers.IO) { processPssKiB() }
                 val result = Output(temp, BurnInMeasurements(
                     SystemClock.elapsedRealtime() - start, durationUs,
                     before, usedHeap(), temp.length(),
-                    pssBeforeKiB = pssBefore, pssAfterKiB = pssAfter
+                    pssBeforeKiB = pssBefore, pssAfterKiB = pssAfter, timing = timing
                 ))
                 keep = true
                 result
