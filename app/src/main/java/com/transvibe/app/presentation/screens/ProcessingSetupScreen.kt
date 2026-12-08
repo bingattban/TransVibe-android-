@@ -1,10 +1,12 @@
 package com.transvibe.app.presentation.screens
 
 import android.app.Application
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,10 +51,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.transvibe.app.domain.ModelStatus
 import com.transvibe.app.models.ModelCatalog
@@ -74,7 +83,8 @@ fun ProcessingSetupScreen(
     onBack: () -> Unit,
     onOpenModels: () -> Unit,
     onOpenTranslationPacks: () -> Unit,
-    onStartProcessing: () -> Unit
+    onStartProcessing: () -> Unit,
+    initialMediaUri: String? = null
 ) {
     val app = LocalContext.current.applicationContext as Application
     val inspected by viewModel.inspectedMedia.collectAsState()
@@ -83,7 +93,14 @@ fun ProcessingSetupScreen(
     val records by viewModel.modelRecords.collectAsState()
     var sourceLang by rememberSaveable { mutableStateOf("auto") }
     var targetLang by rememberSaveable { mutableStateOf("ar") }
-    var requestedMediaUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var requestedMediaUri by rememberSaveable { mutableStateOf(initialMediaUri) }
+    // Home's picker supplies a specific URI; never enable processing an older selection.
+    LaunchedEffect(initialMediaUri) {
+        if (initialMediaUri != null && requestedMediaUri == initialMediaUri &&
+            inspected?.uriString != initialMediaUri) {
+            viewModel.inspectSelectedVideo(app, Uri.parse(initialMediaUri))
+        }
+    }
     val scheme = MaterialTheme.colorScheme
     val selectedReady = records[selectedModel.modelId]?.status == ModelStatus.READY
     val mediaReady = inspected?.let { media ->
@@ -146,33 +163,83 @@ fun ProcessingSetupScreen(
             )
         }
 
-        // Step 1: Selected Media & Audio Track
+        // Step 1: Selected Media & Audio Track (merged from VideoPickerScreen)
         item {
-            val media = inspected
-            val awaitingInspection = requestedMediaUri != null && requestedMediaUri != media?.uriString
-            GlassCard(highlighted = true) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    SetupWorkflowStepHeader(
-                        step = "1",
-                        icon = Icons.Rounded.VideoFile,
-                        title = if (isArabic) "ملف الوسائط والمسار الصوتي" else "Selected Media & Audio"
-                    )
-                    if (awaitingInspection) {
+            val awaitingInspection = requestedMediaUri != null && requestedMediaUri != inspected?.uriString
+            val media = inspected?.takeUnless { awaitingInspection }
+            if (media == null) {
+                val borderColor = scheme.primary.copy(alpha = 0.55f)
+                GlassCard(highlighted = true) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .drawBehind {
+                                drawRoundRect(
+                                    color = borderColor,
+                                    cornerRadius = CornerRadius(22.dp.toPx()),
+                                    style = Stroke(
+                                        width = 1.5.dp.toPx(),
+                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f))
+                                    )
+                                )
+                            }
+                            .clickable { pickerLauncher.launch(arrayOf("video/*", "audio/*")) }
+                            .padding(horizontal = 20.dp, vertical = 22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .background(
+                                    Brush.radialGradient(
+                                        listOf(scheme.primary.copy(alpha = 0.25f), scheme.primaryContainer)
+                                    ),
+                                    CircleShape
+                                )
+                                .border(1.dp, scheme.primary.copy(alpha = 0.35f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.VideoFile,
+                                contentDescription = null,
+                                modifier = Modifier.size(30.dp),
+                                tint = scheme.primary
+                            )
+                        }
                         Text(
-                            text = if (isArabic) "الملف الجديد غير جاهز بعد؛ اختره مجدداً إذا تعذر الفحص." else "New media is not ready yet; retry selection if inspection failed.",
-                            color = scheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium
+                            text = if (isArabic) "اضغط لاختيار ملف فيديو أو صوت" else "Tap to Choose Local Video or Audio",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = scheme.onSurface,
+                            textAlign = TextAlign.Center
                         )
-                    } else if (media == null) {
                         Text(
-                            text = if (isArabic) "اختر ملف فيديو أو صوت محلي" else "Choose a local video or audio file",
+                            text = if (awaitingInspection) {
+                                if (isArabic) "الملف الجديد غير جاهز بعد؛ اختره مجدداً إذا تعذر الفحص." else "New media is not ready yet; retry selection if inspection failed."
+                            } else {
+                                if (isArabic) "يدعم الفيديو والصوت المحلي بدون رفع للإنترنت" else "Supports local video & audio — stays offline"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
                             color = scheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium
+                            textAlign = TextAlign.Center
                         )
-                    } else {
+                    }
+                }
+            } else {
+                val totalSec = (media.durationUs / 1_000_000L).coerceAtLeast(0L)
+                GlassCard(highlighted = true) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        SetupWorkflowStepHeader(
+                            step = "1",
+                            icon = Icons.Rounded.VideoFile,
+                            title = if (isArabic) "ملف الوسائط والمسار الصوتي" else "Selected Media & Audio"
+                        )
                         Text(
                             text = media.displayName,
                             style = MaterialTheme.typography.titleMedium,
@@ -181,20 +248,35 @@ fun ProcessingSetupScreen(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
-                        val totalSec = (media.durationUs / 1_000_000L).coerceAtLeast(0L)
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            MetadataBadge(Icons.Rounded.Schedule, String.format(Locale.US, "%02d:%02d", totalSec / 60L, totalSec % 60L), highlighted = true)
-                            MetadataBadge(Icons.Rounded.Audiotrack, if (isArabic) "${media.audioTracks.size} مسارات صوتية" else "${media.audioTracks.size} audio tracks")
+                            MetadataBadge(
+                                icon = Icons.Rounded.Schedule,
+                                text = String.format(Locale.US, "%02d:%02d", totalSec / 60L, totalSec % 60L),
+                                highlighted = true
+                            )
+                            if (media.audioTracks.size == 1) {
+                                val track = media.audioTracks.first()
+                                MetadataBadge(
+                                    icon = Icons.Rounded.Audiotrack,
+                                    text = "${track.sampleRateHz} Hz • ${track.channelCount}ch" +
+                                        (track.language?.let { " • $it" } ?: "")
+                                )
+                            } else if (media.audioTracks.size > 1) {
+                                MetadataBadge(
+                                    icon = Icons.Rounded.Audiotrack,
+                                    text = if (isArabic) "${media.audioTracks.size} مسارات صوتية" else "${media.audioTracks.size} audio tracks"
+                                )
+                            }
                         }
                         if (media.audioTracks.isEmpty()) {
                             Text(
                                 text = if (isArabic) "لا يوجد مسار صوتي صالح للمعالجة." else "No audio track available.",
                                 color = scheme.error
                             )
-                        } else {
+                        } else if (media.audioTracks.size > 1) {
                             HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.4f))
                             Text(
                                 text = if (isArabic) "اختر المسار الصوتي المطلوب تفريغه" else "Choose Audio Track",
@@ -205,32 +287,53 @@ fun ProcessingSetupScreen(
                             media.audioTracks.forEach { track ->
                                 val isSelected = selectedTrack == track.trackIndex
                                 Surface(
-                                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
                                         .clickable { viewModel.selectAudioTrack(track.trackIndex) },
                                     shape = RoundedCornerShape(14.dp),
                                     color = if (isSelected) scheme.primaryContainer.copy(alpha = 0.55f) else scheme.surfaceContainer,
-                                    border = BorderStroke(1.dp, if (isSelected) scheme.primary else scheme.outlineVariant.copy(alpha = 0.55f))
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isSelected) scheme.primary else scheme.outlineVariant.copy(alpha = 0.55f)
+                                    )
                                 ) {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        RadioButton(selected = isSelected, onClick = { viewModel.selectAudioTrack(track.trackIndex) })
+                                        RadioButton(
+                                            selected = isSelected,
+                                            onClick = { viewModel.selectAudioTrack(track.trackIndex) }
+                                        )
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text("#${track.trackIndex} • ${track.mimeType}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                                            Text("${track.sampleRateHz} Hz • ${track.channelCount}ch" + (track.language?.let { " • $it" } ?: ""), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                                            Text(
+                                                text = "#${track.trackIndex} • ${track.mimeType}",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = scheme.onSurface
+                                            )
+                                            Text(
+                                                text = "${track.sampleRateHz} Hz • ${track.channelCount}ch" +
+                                                    (track.language?.let { " • $it" } ?: ""),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = scheme.onSurfaceVariant
+                                            )
                                         }
                                     }
                                 }
                             }
                         }
+                        SecondaryActionButton(
+                            text = if (isArabic) "تغيير الملف" else "Change File",
+                            onClick = { pickerLauncher.launch(arrayOf("video/*", "audio/*")) },
+                            icon = Icons.Rounded.VideoFile,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
-                    SecondaryActionButton(
-                        text = if (media == null) (if (isArabic) "اختيار الملف" else "Choose File") else (if (isArabic) "تغيير الملف" else "Change File"),
-                        onClick = { pickerLauncher.launch(arrayOf("video/*", "audio/*")) },
-                        icon = Icons.Rounded.VideoFile,
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
             }
         }

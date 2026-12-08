@@ -1,5 +1,7 @@
 package com.transvibe.app.presentation.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -77,7 +79,7 @@ import java.util.Locale
 fun HomeScreen(
     viewModel: TransVibeViewModel,
     isArabic: Boolean,
-    onNewVideo: () -> Unit,
+    onNewVideo: (String) -> Unit,
     onSetup: () -> Unit,
     onModels: () -> Unit,
     onHistory: () -> Unit,
@@ -101,6 +103,9 @@ fun HomeScreen(
         JobState.TRANSLATING,
         JobState.FINALIZING
     )
+    val pickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !isBusy) onNewVideo(uri.toString())
+    }
     val scheme = MaterialTheme.colorScheme
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -166,7 +171,7 @@ fun HomeScreen(
                     durationSec = inspectedMedia?.let { it.durationUs / 1_000_000L },
                     enabled = !isBusy,
                     isArabic = isArabic,
-                    onPick = onNewVideo,
+                    onPick = { pickerLauncher.launch(arrayOf("video/*", "audio/*")) },
                     onProceedSetup = onSetup
                 )
             }
@@ -187,17 +192,6 @@ fun HomeScreen(
                         onClick = onHistory,
                         icon = Icons.Rounded.History,
                         modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            if (BuildConfig.ENABLE_BENCHMARK_PANEL) {
-                item {
-                    SecondaryActionButton(
-                        text = if (isArabic) "مختبر قياس الأداء (Debug/Preview)" else "Model Benchmark Lab (Debug/Preview)",
-                        onClick = onBenchmark,
-                        icon = Icons.Rounded.Speed,
-                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }

@@ -103,6 +103,7 @@ object Routes {
     const val TRANSLATION_PACKS = "translation_packs"
     const val PICKER = "picker"
     const val SETUP = "setup"
+    const val SETUP_SELECTED = "setup_selected/{mediaUri}"
     const val PROCESSING = "processing"
     const val RESULTS = "results/{jobId}"
     const val PLAYER = "player/{jobId}"
@@ -244,7 +245,11 @@ fun TransVibeNavGraph(
                     HomeScreen(
                         viewModel = viewModel,
                         isArabic = isArabic,
-                        onNewVideo = { navController.navigate(Routes.PICKER) },
+                        onNewVideo = { uri ->
+                            navController.navigate("setup_selected/${android.net.Uri.encode(uri)}") {
+                                launchSingleTop = true
+                            }
+                        },
                         onSetup = { navController.navigate(Routes.SETUP) },
                         onModels = { openSection(Routes.MODELS) },
                         onHistory = { openSection(Routes.HISTORY) },
@@ -301,6 +306,21 @@ fun TransVibeNavGraph(
                         onOpenModels = { navController.navigate(Routes.MODELS) { launchSingleTop = true } },
                         onOpenTranslationPacks = { navController.navigate(Routes.TRANSLATION_PACKS) { launchSingleTop = true } },
                         onStartProcessing = { navController.navigate(Routes.PROCESSING) { launchSingleTop = true } }
+                    )
+                }
+                composable(
+                    Routes.SETUP_SELECTED,
+                    arguments = listOf(navArgument("mediaUri") { type = NavType.StringType })
+                ) { entry ->
+                    val mediaUri = checkNotNull(entry.arguments?.getString("mediaUri"))
+                    ProcessingSetupScreen(
+                        viewModel = viewModel,
+                        isArabic = isArabic,
+                        onBack = { navController.popBackStack() },
+                        onOpenModels = { navController.navigate(Routes.MODELS) { launchSingleTop = true } },
+                        onOpenTranslationPacks = { navController.navigate(Routes.TRANSLATION_PACKS) { launchSingleTop = true } },
+                        onStartProcessing = { navController.navigate(Routes.PROCESSING) { launchSingleTop = true } },
+                        initialMediaUri = mediaUri
                     )
                 }
                 composable(Routes.PROCESSING) {

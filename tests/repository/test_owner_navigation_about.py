@@ -1,4 +1,4 @@
-"""Staged owner navigation UI: preserve existing routes until related screens migrate."""
+"""Owner navigation UI: preserve working routes and the final reference direct picker."""
 from pathlib import Path
 import unittest
 
@@ -18,7 +18,10 @@ class OwnerNavigationAbout(unittest.TestCase):
         s = (UI / "navigation/TransVibeNavGraph.kt").read_text(encoding="utf-8")
         for token in ("composable(Routes.PICKER)", "composable(Routes.TRANSLATION_PACKS)",
                       "Routes.MODEL_DETAILS,", "Routes.RESULTS,", "Routes.PLAYER,", "Routes.LIVE_PLAYER,",
-                      'onNewVideo = { navController.navigate(Routes.PICKER) }',
+                      "onNewVideo = { uri ->", "Routes.SETUP_SELECTED,",
+                      'navController.navigate("setup_selected/${android.net.Uri.encode(uri)}")',
+                      'navArgument("mediaUri") { type = NavType.StringType }',
+                      "initialMediaUri = mediaUri",
                       'onPreviewPlayer = { navController.navigate("player/$jobId") }',
                       'navController.navigate("watch/$jobId")', "liveMode = true",
                       '"results/$initialNotificationJobId"', "saveState = true", "restoreState = true"):
