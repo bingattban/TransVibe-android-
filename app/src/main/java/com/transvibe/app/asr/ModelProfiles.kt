@@ -98,11 +98,11 @@ object ModelProfiles {
 
     val MOONSHINE_BASE_AR = ModelProfile(
         modelId = ModelCatalog.MOONSHINE_BASE_AR_ID,
-        profileVersion = 1,
+        profileVersion = 2,
         minThreads = 2,
         maxThreads = 4,
         defaultThreads = 2,
-        maxChunkDurationMs = 15_000L,
+        maxChunkDurationMs = MoonshineArabicDecodePolicy.MAX_CHUNK_MS,
         vadSilenceMs = 450L,
         vadMinSpeechMs = 250L,
         vadPaddingMs = 150L,
