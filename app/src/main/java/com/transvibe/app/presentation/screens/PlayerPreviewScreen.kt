@@ -16,6 +16,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -43,11 +45,16 @@ import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.SaveAlt
-import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -76,11 +83,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -101,7 +110,6 @@ import com.transvibe.app.processing.LiveSubtitleRange
 import com.transvibe.app.processing.findLiveCue
 import com.transvibe.app.presentation.TransVibeViewModel
 import com.transvibe.app.presentation.components.GlassCard
-import com.transvibe.app.presentation.components.ScreenHeroHeader
 import com.transvibe.app.presentation.components.ScrollablePillTabs
 import com.transvibe.app.presentation.components.SecondaryActionButton
 import com.transvibe.app.presentation.components.SegmentedPillSelector
@@ -391,13 +399,13 @@ fun PlayerPreviewScreen(
             .padding(horizontal = if (isFullscreen) 0.dp else 16.dp, vertical = if (isFullscreen) 0.dp else 10.dp),
         verticalArrangement = Arrangement.spacedBy(if (isFullscreen) 4.dp else 10.dp)
     ) {
+        // Final reference: compact single-line studio header.
         if (!isFullscreen) {
-        ScreenHeroHeader(
-            title = jobMeta?.mediaTitle ?: (if (isArabic) "معاينة الفيديو" else "Video Preview"),
-            subtitle = jobMeta?.let { "${it.actualModelId} • ${it.targetLanguageSetting.uppercase()}" }
-                ?: (if (isArabic) "عرض الفيديو مع الترجمة المتزامنة" else "Video with timed subtitles"),
-            icon = Icons.Rounded.PlayCircle,
-            leading = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 IconButton(
                     onClick = onBack,
                     modifier = Modifier
@@ -411,9 +419,41 @@ fun PlayerPreviewScreen(
                         tint = scheme.onSurface
                     )
                 }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = jobMeta?.mediaTitle ?: (if (isArabic) "استوديو المعاينة" else "Video Studio"),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = jobMeta?.let { "${it.actualModelId} • ${it.targetLanguageSetting.uppercase()}" }
+                            ?: (if (isArabic) "عرض الفيديو مع الترجمة المتزامنة" else "Video with timed subtitles"),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(
+                    onClick = { isFullscreen = true },
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(scheme.primaryContainer.copy(alpha = 0.65f))
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Fullscreen,
+                        contentDescription = if (isArabic) "ملء الشاشة" else "Fullscreen",
+                        tint = scheme.primary
+                    )
+                }
             }
-        )
-
         }
 
         // One player and one subtitle overlay, including during immersive transitions.
@@ -421,7 +461,7 @@ fun PlayerPreviewScreen(
             modifier = if (isFullscreen) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(if (isFullscreen) 0.dp else 22.dp),
             colors = CardDefaults.cardColors(containerColor = Color.Black),
-            border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.45f))
+            border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.28f))
         ) {
             Box(
                 modifier = Modifier
@@ -605,15 +645,21 @@ fun PlayerPreviewScreen(
             }
         }
 
-        // Studio Workspace Tabs
+        // Equal-width workspace tabs from the final reference.
         if (!isFullscreen) {
-        ScrollablePillTabs(
-            tabs = listOf(
-                "0" to (if (liveMode) {
-                    if (isArabic) "ترجمات المقطع الحالي" else "Nearby Subtitles"
-                } else if (isArabic) "جميع الترجمات" else "All Subtitles"),
-                "1" to (if (isArabic) "مظهر الترجمة" else "Subtitle Style")
-            ) + if (liveMode) emptyList() else listOf("2" to (if (isArabic) "التصدير والتفاصيل" else "Export & Details")),
+        SegmentedPillSelector(
+            options = if (liveMode) {
+                listOf(
+                    "0" to (if (isArabic) "المقطع الحالي" else "Nearby"),
+                    "1" to (if (isArabic) "المظهر" else "Style")
+                )
+            } else {
+                listOf(
+                    "0" to (if (isArabic) "الترجمة" else "Subtitles"),
+                    "1" to (if (isArabic) "المظهر" else "Style"),
+                    "2" to (if (isArabic) "التصدير" else "Export")
+                )
+            },
             selected = activeTab.toString(),
             onSelected = { activeTab = it.toIntOrNull() ?: 0 }
         )
@@ -1203,15 +1249,49 @@ private fun StudioExportAndDetailsTab(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = if (isArabic) "تصدير ملفات الترجمة" else "Export Subtitles",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = scheme.onSurface
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = bilingualExport, onCheckedChange = { bilingualExport = it })
-                        Text(if (isArabic) "تصدير ثنائي اللغة (الأصلي + المترجم)" else "Bilingual export (Original + Translated)")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Description,
+                            contentDescription = null,
+                            tint = scheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = if (isArabic) "تصدير ملفات الترجمة" else "Export Subtitles",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = scheme.onSurface
+                        )
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(enabled = canExport) { bilingualExport = !bilingualExport },
+                        shape = RoundedCornerShape(14.dp),
+                        color = scheme.surfaceContainer.copy(alpha = 0.7f),
+                        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.55f))
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = bilingualExport,
+                                onCheckedChange = { bilingualExport = it },
+                                enabled = canExport,
+                                colors = CheckboxDefaults.colors(checkedColor = scheme.primary)
+                            )
+                            Text(
+                                text = if (isArabic) "تصدير ثنائي اللغة (عربي + أصلي)" else "Bilingual export (Original + Translated)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = scheme.onSurface
+                            )
+                        }
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1259,12 +1339,42 @@ private fun StudioExportAndDetailsTab(
         }
         exportMedia?.let { meta ->
             item {
-                GlassCard {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(if (isArabic) "تفاصيل المشروع" else "Project Details", fontWeight = FontWeight.Bold)
-                        Text((if (isArabic) "عدد المقاطع: " else "Cues: ") + cuesCount)
-                        Text((if (isArabic) "المحرك: " else "Engine: ") + meta.actualEngineId)
-                        Text((if (isArabic) "النموذج: " else "Model: ") + meta.actualModelId)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        StudioBentoMetricCard(
+                            icon = Icons.Rounded.Subtitles,
+                            label = if (isArabic) "عدد المقاطع" else "Cues",
+                            value = cuesCount.toString(),
+                            highlighted = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StudioBentoMetricCard(
+                            icon = Icons.Rounded.Memory,
+                            label = if (isArabic) "المحرك" else "Engine",
+                            value = meta.actualEngineId,
+                            highlighted = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        StudioBentoMetricCard(
+                            icon = Icons.Rounded.Psychology,
+                            label = if (isArabic) "النموذج" else "Model",
+                            value = meta.actualModelId,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StudioBentoMetricCard(
+                            icon = Icons.Rounded.VerifiedUser,
+                            label = "SHA-256",
+                            value = meta.modelSha256?.take(12) ?: (if (isArabic) "غير متاح" else "Unavailable"),
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
@@ -1272,6 +1382,55 @@ private fun StudioExportAndDetailsTab(
     }
 }
 
+
+@Composable
+private fun StudioBentoMetricCard(
+    icon: ImageVector,
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    highlighted: Boolean = false
+) {
+    val scheme = MaterialTheme.colorScheme
+    GlassCard(modifier = modifier, highlighted = highlighted) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier.size(30.dp).clip(CircleShape).background(scheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = scheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = scheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
 
 private tailrec fun Context.findStudioActivity(): Activity? = when (this) {
     is Activity -> this
