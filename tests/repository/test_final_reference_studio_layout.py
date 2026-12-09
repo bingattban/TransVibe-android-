@@ -11,7 +11,7 @@ class FinalReferenceStudioLayout(unittest.TestCase):
         self.assertIn("if (!isFullscreen)", header)
         self.assertEqual(header.count("maxLines = 1"), 2)
         self.assertIn("onClick = onBack", header)
-        self.assertIn("onClick = { isFullscreen = true }", header)
+        self.assertIn("onClick = { isFullscreen = true; revealControls() }", header)
         tabs = s.split("// Equal-width workspace tabs", 1)[1].split("Box(modifier = Modifier.weight(1f))", 1)[0]
         self.assertIn("SegmentedPillSelector(", tabs)
         self.assertIn("options = if (liveMode)", tabs)

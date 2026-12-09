@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -17,6 +18,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +40,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.VolumeOff
@@ -61,6 +67,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -75,6 +82,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -82,9 +90,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -245,6 +255,29 @@ fun PlayerPreviewScreen(
     var isMuted by remember(player) { mutableStateOf(false) }
     var previousVolume by remember(player) { mutableFloatStateOf(1f) }
     var playbackSpeed by remember(player, liveMode) { mutableFloatStateOf(1f) }
+    var isPlaying by remember(player) { mutableStateOf(false) }
+    var showControls by remember(jobId, liveMode) { mutableStateOf(true) }
+    var controlsInteraction by remember(jobId, liveMode) { mutableLongStateOf(0L) }
+    var seekFeedbackText by remember(jobId, liveMode) { mutableStateOf<String?>(null) }
+    var seekFeedbackInteraction by remember(jobId, liveMode) { mutableLongStateOf(0L) }
+
+    fun revealControls() {
+        showControls = true
+        controlsInteraction++
+    }
+
+    LaunchedEffect(showControls, isPlaying, controlsInteraction, sliderPositionMs != null, pendingSeekMs, waitingForSubtitles) {
+        if (showControls && isPlaying && sliderPositionMs == null && pendingSeekMs == null && !waitingForSubtitles) {
+            delay(3000L)
+            showControls = false
+        }
+    }
+    LaunchedEffect(seekFeedbackInteraction) {
+        if (seekFeedbackText != null) {
+            delay(650L)
+            seekFeedbackText = null
+        }
+    }
     val activity = remember(context) { context.findStudioActivity() }
     BackHandler(enabled = isFullscreen) { isFullscreen = false }
     DisposableEffect(activity, isFullscreen) {
@@ -308,6 +341,7 @@ fun PlayerPreviewScreen(
     LaunchedEffect(player) {
         while (true) {
             currentPosMs = player.currentPosition
+            isPlaying = player.isPlaying
             delay(100L)
         }
     }
@@ -381,6 +415,59 @@ fun PlayerPreviewScreen(
         }
     }
 
+    // All custom transport actions use the existing live coverage controller.
+    fun seekToAbsolute(positionMs: Long) {
+        if (mediaUriString == null || durationMs <= 0L) return
+        if (liveMode) {
+            requestLiveSeek(positionMs)
+        } else {
+            val clamped = positionMs.coerceIn(0L, durationMs)
+            player.seekTo(clamped)
+            currentPosMs = clamped
+        }
+        revealControls()
+    }
+
+    fun seekByDelta(deltaMs: Long) {
+        if (mediaUriString == null || durationMs <= 0L) return
+        seekToAbsolute((pendingSeekMs ?: currentPosMs) + deltaMs)
+    }
+
+    fun togglePlayPause() {
+        if (mediaUriString == null) return
+        if (liveMode) {
+            if (wantsPlayback) {
+                wantsPlayback = false
+                player.pause()
+            } else {
+                unreachableSeek = false
+                wantsPlayback = true
+                waitingForSubtitles = false
+                if (player.playbackState == androidx.media3.common.Player.STATE_ENDED) requestLiveSeek(0L)
+            }
+        } else {
+            if (player.playWhenReady) {
+                player.pause()
+            } else {
+                if (player.playbackState == androidx.media3.common.Player.STATE_ENDED) player.seekTo(0L)
+                player.play()
+            }
+        }
+        revealControls()
+    }
+
+    // Long-lived pointer handlers must read the latest composition's coverage and position.
+    val onStudioTap by rememberUpdatedState<() -> Unit>({
+        if (showControls) showControls = false else revealControls()
+    })
+    val onStudioDoubleTap by rememberUpdatedState<(Boolean) -> Unit>({ forward ->
+        if (mediaUriString != null && durationMs > 0L) {
+            seekByDelta(if (forward) 10_000L else -10_000L)
+            seekFeedbackText = if (forward) "+10s" else "-10s"
+            seekFeedbackInteraction++
+        }
+    })
+
     val savedCueIndex = remember(currentCues, liveMode) {
         if (liveMode) null else SavedCueIndex(currentCues)
     }
@@ -441,7 +528,7 @@ fun PlayerPreviewScreen(
                     )
                 }
                 IconButton(
-                    onClick = { isFullscreen = true },
+                    onClick = { isFullscreen = true; revealControls() },
                     modifier = Modifier
                         .size(40.dp)
                         .clip(RoundedCornerShape(12.dp))
@@ -465,14 +552,14 @@ fun PlayerPreviewScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .then(if (isFullscreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(235.dp))
+                    .then(if (isFullscreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(250.dp))
                     .clip(RoundedCornerShape(if (isFullscreen) 0.dp else 22.dp))
             ) {
                 AndroidView(
                     factory = { ctx ->
                         PlayerView(ctx).apply {
                             this.player = player
-                            useController = !liveMode
+                            useController = false
                             keepScreenOn = true
                         }
                     },
@@ -487,7 +574,7 @@ fun PlayerPreviewScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 12.dp)
+                                .padding(start = 12.dp, end = 12.dp, bottom = if (showControls) 56.dp else 10.dp)
                         ) {
                             Spacer(modifier = Modifier.weight(verticalPosition.coerceIn(0.10f, 0.95f)))
                             StudioSubtitleOverlay(
@@ -502,41 +589,210 @@ fun PlayerPreviewScreen(
                         }
                     }
                 }
-            }
-        }
+                // Transparent gesture surface above AndroidView; controls drawn last remain clickable.
+                Box(
+                    modifier = Modifier.fillMaxSize().pointerInput(Unit) {
+                        detectTapGestures(
+                            onTap = { onStudioTap() },
+                            onDoubleTap = { offset -> onStudioDoubleTap(offset.x >= size.width / 2f) }
+                        )
+                    }
+                )
 
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = {
-                if (!isMuted) {
-                    previousVolume = player.volume
-                    player.volume = 0f
-                } else {
-                    player.volume = previousVolume
+                AnimatedVisibility(
+                    visible = seekFeedbackText != null,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.align(Alignment.Center)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(100.dp),
+                        color = Color.Black.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.65f))
+                    ) {
+                        Text(
+                            text = seekFeedbackText.orEmpty(),
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
+                        )
+                    }
                 }
-                isMuted = !isMuted
-            }) {
-                Icon(
-                    imageVector = if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
-                    contentDescription = if (isMuted) (if (isArabic) "استعادة الصوت" else "Unmute") else (if (isArabic) "كتم الصوت" else "Mute")
-                )
-            }
-            if (!liveMode) {
-                TextButton(onClick = {
-                    val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
-                    playbackSpeed = speeds[(speeds.indexOf(playbackSpeed) + 1) % speeds.size]
-                }) {
-                    Text("${playbackSpeed}x")
+
+                AnimatedVisibility(
+                    visible = showControls,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter)
+                                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent)))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (isFullscreen) {
+                                Text(
+                                    text = jobMeta?.mediaTitle.orEmpty(),
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                )
+                            } else {
+                                Surface(
+                                    shape = RoundedCornerShape(100.dp),
+                                    color = Color.Black.copy(alpha = 0.48f),
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
+                                ) {
+                                    Text(
+                                        text = if (liveMode) {
+                                            if (isArabic) "بث مباشر للترجمة" else "LIVE SUBTITLES"
+                                        } else {
+                                            if (isArabic) "وضع الاستوديو" else "STUDIO"
+                                        },
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (!liveMode) {
+                                    Surface(
+                                        onClick = {
+                                            val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+                                            playbackSpeed = speeds[(speeds.indexOf(playbackSpeed) + 1) % speeds.size]
+                                            revealControls()
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = Color.Black.copy(alpha = 0.55f),
+                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
+                                    ) {
+                                        Text(
+                                            text = if (playbackSpeed == 1f) "1x" else "${playbackSpeed}x",
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (!isMuted) {
+                                            previousVolume = player.volume
+                                            player.volume = 0f
+                                        } else {
+                                            player.volume = previousVolume
+                                        }
+                                        isMuted = !isMuted
+                                        revealControls()
+                                    },
+                                    modifier = Modifier.size(34.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
+                                ) {
+                                    Icon(
+                                        imageVector = if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                                        contentDescription = if (isMuted) (if (isArabic) "استعادة الصوت" else "Unmute") else (if (isArabic) "كتم الصوت" else "Mute"),
+                                        tint = Color.White, modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { isFullscreen = !isFullscreen; revealControls() },
+                                    modifier = Modifier.size(34.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
+                                ) {
+                                    Icon(
+                                        imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                        contentDescription = if (isFullscreen) (if (isArabic) "خروج من ملء الشاشة" else "Exit fullscreen") else (if (isArabic) "ملء الشاشة" else "Fullscreen"),
+                                        tint = Color.White, modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Row(
+                                modifier = Modifier.align(Alignment.Center),
+                                horizontalArrangement = Arrangement.spacedBy(22.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(
+                                    onClick = { seekByDelta(-10_000L) },
+                                    enabled = mediaUriString != null && durationMs > 0L,
+                                    modifier = Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.58f))
+                                ) {
+                                    Icon(Icons.Rounded.Replay10, if (isArabic) "رجوع 10ث" else "Back 10s", tint = Color.White, modifier = Modifier.size(24.dp))
+                                }
+                                IconButton(
+                                    onClick = { togglePlayPause() },
+                                    enabled = mediaUriString != null,
+                                    modifier = Modifier.size(56.dp).clip(CircleShape).background(scheme.primary)
+                                ) {
+                                    val playingNow = if (liveMode) wantsPlayback else player.playWhenReady && isPlaying
+                                    Icon(
+                                        imageVector = if (playingNow) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = if (playingNow) (if (isArabic) "إيقاف مؤقت" else "Pause") else (if (isArabic) "تشغيل" else "Play"),
+                                        tint = scheme.onPrimary, modifier = Modifier.size(32.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { seekByDelta(10_000L) },
+                                    enabled = mediaUriString != null && durationMs > 0L,
+                                    modifier = Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.58f))
+                                ) {
+                                    Icon(Icons.Rounded.Forward10, if (isArabic) "تقديم 10ث" else "Forward 10s", tint = Color.White, modifier = Modifier.size(24.dp))
+                                }
+                            }
+                        }
+                        if (durationMs > 0L) {
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter)
+                                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f))))
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    val displayedMs = (sliderPositionMs?.toLong() ?: (pendingSeekMs ?: currentPosMs))
+                                        .coerceIn(0L, durationMs)
+                                    Text(
+                                        text = formatCompactPlayerTime(displayedMs),
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Slider(
+                                        value = displayedMs.toFloat(),
+                                        onValueChange = { sliderPositionMs = it; revealControls() },
+                                        onValueChangeFinished = {
+                                            sliderPositionMs?.let { seekToAbsolute(it.toLong()) }
+                                            sliderPositionMs = null
+                                        },
+                                        enabled = mediaUriString != null,
+                                        valueRange = 0f..durationMs.toFloat(),
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = scheme.primary,
+                                            activeTrackColor = scheme.primary,
+                                            inactiveTrackColor = Color.White.copy(alpha = 0.32f)
+                                        ),
+                                        modifier = Modifier.weight(1f).height(26.dp)
+                                    )
+                                    Text(
+                                        text = formatCompactPlayerTime(durationMs),
+                                        color = Color.White.copy(alpha = 0.85f),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
-            }
-            IconButton(onClick = { isFullscreen = !isFullscreen }) {
-                Icon(
-                    imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                    contentDescription = if (isFullscreen) (if (isArabic) "خروج من ملء الشاشة" else "Exit fullscreen") else (if (isArabic) "ملء الشاشة" else "Fullscreen")
-                )
             }
         }
 
@@ -576,47 +832,6 @@ fun PlayerPreviewScreen(
                     "Subtitle window could not load; playback remains limited to the valid page.")
                 TextButton(onClick = { retryPage++ }) {
                     Text(if (isArabic) "إعادة المحاولة" else "Retry")
-                }
-            }
-            if (durationMs > 0L) {
-                Slider(
-                    value = (sliderPositionMs ?: (pendingSeekMs ?: currentPosMs).toFloat())
-                        .coerceIn(0f, durationMs.toFloat()),
-                    onValueChange = { sliderPositionMs = it },
-                    onValueChangeFinished = {
-                        sliderPositionMs?.let { requestLiveSeek(it.toLong()) }
-                        sliderPositionMs = null
-                    },
-                    valueRange = 0f..durationMs.toFloat(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                TextButton(onClick = { requestLiveSeek((pendingSeekMs ?: currentPosMs) - 10_000L) }) {
-                    Text(if (isArabic) "رجوع 10ث" else "Back 10s")
-                }
-                TextButton(onClick = {
-                    if (wantsPlayback) {
-                        wantsPlayback = false
-                        player.pause()
-                    } else {
-                        unreachableSeek = false
-                        wantsPlayback = true
-                        waitingForSubtitles = false
-                        if (player.playbackState == androidx.media3.common.Player.STATE_ENDED) requestLiveSeek(0L)
-                    }
-                }) {
-                    Text(if (wantsPlayback) {
-                        if (isArabic) "إيقاف مؤقت" else "Pause"
-                    } else {
-                        if (isArabic) "تشغيل" else "Play"
-                    })
-                }
-                TextButton(onClick = { requestLiveSeek((pendingSeekMs ?: currentPosMs) + 10_000L) }) {
-                    Text(if (isArabic) "تقديم 10ث" else "Forward 10s")
                 }
             }
             pendingSeekMs?.let { requested ->
@@ -1429,6 +1644,18 @@ private fun StudioBentoMetricCard(
                 overflow = TextOverflow.Ellipsis
             )
         }
+    }
+}
+
+private fun formatCompactPlayerTime(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val hrs = totalSec / 3600L
+    val mins = (totalSec % 3600L) / 60L
+    val secs = totalSec % 60L
+    return if (hrs > 0L) {
+        String.format(java.util.Locale.US, "%d:%02d:%02d", hrs, mins, secs)
+    } else {
+        String.format(java.util.Locale.US, "%02d:%02d", mins, secs)
     }
 }
 

@@ -19,7 +19,7 @@ class OwnerPlayerStudio(unittest.TestCase):
                       "it.effectiveTranslation.orEmpty().contains(q, ignoreCase = true)",
                       "items(visibleCues, key = { it.cueId })", "canEdit = !liveMode",
                       "enabled = canEdit", "if (liveMode) requestLiveSeek(it.startUs / 1000L)",
-                      "ProgressiveSeekPolicy.canUsePage(", "useController = !liveMode"):
+                      "ProgressiveSeekPolicy.canUsePage(", "useController = false"):
             self.assertIn(token, s)
 
     def test_export_saved_job_only_and_original_filename(self):

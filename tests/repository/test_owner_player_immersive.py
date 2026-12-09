@@ -22,11 +22,12 @@ class PlayerImmersiveContract(unittest.TestCase):
         for token in ("player.setPlaybackSpeed(if (liveMode) 1f else playbackSpeed)",
                       "previousVolume = player.volume", "player.volume = 0f",
                       "player.volume = previousVolume",
-                      "useController = !liveMode",
-                      "requestLiveSeek((pendingSeekMs ?: currentPosMs) - 10_000L)",
-                      "requestLiveSeek((pendingSeekMs ?: currentPosMs) + 10_000L)",
+                      "useController = false",
+                      "seekByDelta(-10_000L)", "seekByDelta(10_000L)",
+                      "seekToAbsolute((pendingSeekMs ?: currentPosMs) + deltaMs)",
+                      "requestLiveSeek(positionMs)",
                       "ProgressiveSeekPolicy.canUsePage(",
-                      "sliderPositionMs?.let { requestLiveSeek(it.toLong()) }",
+                      "sliderPositionMs?.let { seekToAbsolute(it.toLong()) }",
                       "activeTab == 2 && !liveMode"):
             self.assertIn(token, s)
 
