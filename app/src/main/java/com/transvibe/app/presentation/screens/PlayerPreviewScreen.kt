@@ -136,7 +136,8 @@ fun PlayerPreviewScreen(
     viewModel: TransVibeViewModel,
     isArabic: Boolean,
     onBack: () -> Unit,
-    liveMode: Boolean = false
+    liveMode: Boolean = false,
+    onOpenResultsEditor: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val lifecycleOwner = context as? LifecycleOwner
@@ -792,66 +793,98 @@ fun PlayerPreviewScreen(
             }
         }
 
-        if (liveMode) {
-            Text(
-                text = when {
-                    matchingLive?.complete == true -> if (isArabic) "اكتملت الترجمة" else "Translation complete"
-                    matchingLive?.running != true -> if (isArabic) "توقفت المعالجة؛ المقاطع الجاهزة محفوظة" else "Processing stopped; ready subtitles saved"
-                    waitingForSubtitles -> if (isArabic) "انتظار تجهيز الترجمة التالية..." else "Waiting for the next subtitles..."
-                    else -> if (isArabic) "الترجمة مستمرة في الخلفية" else "Translation continues in background"
-                },
-                color = scheme.primary,
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Text(
-                text = (if (isArabic) "الترجمة المتصلة من البداية: " else "Continuous subtitles from start: ") +
-                    SrtVttExporter.formatTimestamp(matchingLive?.readyThroughUs ?: 0L, '.'),
-                style = MaterialTheme.typography.bodySmall
-            )
-            if (!isFullscreen) matchingLive?.verifiedIntervals?.takeIf { it.isNotEmpty() }?.let { intervals ->
-                Text(
-                    text = (if (isArabic) "نطاقات جاهزة منفصلة: " else "Separate ready ranges: ") + intervals.size,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            Text(
-                text = (if (isArabic) "الترجمة المتقدمة على المشاهدة: " else "Subtitle lead: ") +
-                    ProgressiveSeekPolicy.aheadMs(matchingLive, currentPosMs) / 1000L + (if (isArabic) " ث" else "s"),
-                style = MaterialTheme.typography.bodySmall
-            )
-            if (unreachableSeek) {
-                Text(if (isArabic) "الموضع المطلوب خارج الترجمة المحفوظة؛ المعالجة متوقفة." else
-                    "Requested position is outside saved subtitles; processing has stopped.")
-            }
-            if (liveReadError) {
-                Text(if (isArabic) "تعذر تحميل نافذة الترجمة؛ لن يتم تجاوز الجزء المحفوظ." else
-                    "Subtitle window could not load; playback remains limited to the valid page.")
-                TextButton(onClick = { retryPage++ }) {
-                    Text(if (isArabic) "إعادة المحاولة" else "Retry")
-                }
-            }
-            pendingSeekMs?.let { requested ->
-                Text(
-                    text = (if (isArabic) "انتظار الترجمة عند: " else "Waiting for subtitles at: ") +
-                        SrtVttExporter.formatTimestamp(requested * 1000L, '.'),
-                    style = MaterialTheme.typography.bodySmall
-                )
-                TextButton(onClick = {
-                    pendingSeekMs = null
-                    wantsPlayback = false
-                    waitingForSubtitles = false
-                    player.pause()
-                }) {
-                    Text(if (isArabic) "إلغاء الانتقال" else "Cancel seek")
-                }
-            }
-            if (waitingForSubtitles && pendingSeekMs == null && wantsPlayback) {
-                TextButton(onClick = {
-                    wantsPlayback = false
-                    waitingForSubtitles = false
-                    player.pause()
-                }) {
-                    Text(if (isArabic) "إلغاء الاستئناف التلقائي" else "Cancel automatic resume")
+        // Reference compact live status card; keep critical actions available in fullscreen.
+        if (liveMode && (!isFullscreen || unreachableSeek || liveReadError ||
+                pendingSeekMs != null || waitingForSubtitles)) {
+            GlassCard {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = when {
+                            matchingLive?.complete == true -> if (isArabic) "اكتملت الترجمة" else "Translation complete"
+                            matchingLive?.running != true -> if (isArabic) "توقفت المعالجة؛ المقاطع الجاهزة محفوظة" else "Processing stopped; ready subtitles saved"
+                            waitingForSubtitles -> if (isArabic) "انتظار تجهيز الترجمة التالية..." else "Waiting for the next subtitles..."
+                            else -> if (isArabic) "الترجمة مستمرة في الخلفية" else "Translation continues in background"
+                        },
+                        color = scheme.primary,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Text(
+                        text = (if (isArabic) "الجاهز من البداية: " else "Ready from start: ") +
+                            SrtVttExporter.formatTimestamp(matchingLive?.readyThroughUs ?: 0L, '.') +
+                            " • " + (if (isArabic) "المتقدم: " else "Lead: ") +
+                            ProgressiveSeekPolicy.aheadMs(matchingLive, currentPosMs) / 1000L + (if (isArabic) "ث" else "s"),
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+                    )
+                    if (!isFullscreen) matchingLive?.verifiedIntervals?.takeIf { it.isNotEmpty() }?.let { intervals ->
+                        Text(
+                            text = (if (isArabic) "نطاقات جاهزة منفصلة: " else "Separate ready ranges: ") + intervals.size,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant
+                        )
+                    }
+                    if (unreachableSeek) {
+                        Text(
+                            text = if (isArabic) "الموضع المطلوب خارج الترجمة المحفوظة؛ المعالجة متوقفة." else
+                                "Requested position is outside saved subtitles; processing has stopped.",
+                            color = scheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    if (liveReadError) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (isArabic) "تعذر تحميل نافذة الترجمة؛ لن يتم تجاوز الجزء المحفوظ." else
+                                    "Subtitle window could not load; playback remains limited to the valid page.",
+                                modifier = Modifier.weight(1f),
+                                color = scheme.error,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            TextButton(onClick = { retryPage++ }) {
+                                Text(if (isArabic) "إعادة المحاولة" else "Retry", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    pendingSeekMs?.let { requested ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = (if (isArabic) "انتظار عند: " else "Waiting at: ") +
+                                    SrtVttExporter.formatTimestamp(requested * 1000L, '.'),
+                                modifier = Modifier.weight(1f),
+                                color = scheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+                            )
+                            TextButton(onClick = {
+                                pendingSeekMs = null
+                                wantsPlayback = false
+                                waitingForSubtitles = false
+                                player.pause()
+                            }) {
+                                Text(if (isArabic) "إلغاء الانتقال" else "Cancel seek", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    if (waitingForSubtitles && pendingSeekMs == null && wantsPlayback) {
+                        TextButton(onClick = {
+                            wantsPlayback = false
+                            waitingForSubtitles = false
+                            player.pause()
+                        }) {
+                            Text(if (isArabic) "إلغاء الاستئناف التلقائي" else "Cancel automatic resume", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                 }
             }
         }
@@ -896,7 +929,10 @@ fun PlayerPreviewScreen(
                     cuesCount = currentCues.size,
                     jobMeta = jobMeta,
                     viewModel = viewModel,
-                    isArabic = isArabic
+                    isArabic = isArabic,
+                    onOpenResultsEditor = onOpenResultsEditor?.let { openEditor ->
+                        { player.pause(); openEditor() }
+                    }
                 )
             } else {
                 LazyColumn(
@@ -1428,7 +1464,8 @@ private fun StudioExportAndDetailsTab(
     cuesCount: Int,
     jobMeta: com.transvibe.app.persistence.JobEntity?,
     viewModel: TransVibeViewModel,
-    isArabic: Boolean
+    isArabic: Boolean,
+    onOpenResultsEditor: (() -> Unit)?
 ) {
     val scheme = MaterialTheme.colorScheme
     var bilingualExport by rememberSaveable(jobId) { mutableStateOf(false) }
@@ -1539,6 +1576,18 @@ private fun StudioExportAndDetailsTab(
                         modifier = Modifier.fillMaxWidth()
                     )
                     PreviewMp4ExportPanel(jobId, viewModel, isArabic, canExport && exportMedia?.state == "COMPLETED")
+                    onOpenResultsEditor?.let { openEditor ->
+                        SecondaryActionButton(
+                            text = if (isArabic) "إعادة الترجمة والتحرير المتقدم" else "Re-translate & advanced editor",
+                            onClick = {
+                                if (viewModel.activeJobId.value == jobId &&
+                                    viewModel.activeJobEntity.value?.jobId == jobId) openEditor()
+                            },
+                            enabled = canExport,
+                            icon = Icons.Rounded.Edit,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                     Text(
                         text = if (isArabic) "تصدير MP4 النهائي غير معتمد بعد؛ ملفات SRT وVTT متاحة."
                         else "Production MP4 burn-in is not yet approved; SRT and VTT export are available.",

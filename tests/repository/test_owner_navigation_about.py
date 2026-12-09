@@ -22,9 +22,11 @@ class OwnerNavigationAbout(unittest.TestCase):
                       'navController.navigate("setup_selected/${android.net.Uri.encode(uri)}")',
                       'navArgument("mediaUri") { type = NavType.StringType }',
                       "initialMediaUri = mediaUri",
-                      'onPreviewPlayer = { navController.navigate("player/$jobId") }',
+                      "onPreviewPlayer = {", 'previous?.destination?.route == Routes.PLAYER',
+                      'previous.arguments?.getString("jobId") == jobId',
+                      'navController.navigate("player/$jobId")',
                       'navController.navigate("watch/$jobId")', "liveMode = true",
-                      '"results/$initialNotificationJobId"', "saveState = true", "restoreState = true"):
+                      '"player/$initialNotificationJobId"', "saveState = true", "restoreState = true"):
             self.assertIn(token, s)
 
     def test_about_keeps_build_identity_and_diagnostic_notice(self):
