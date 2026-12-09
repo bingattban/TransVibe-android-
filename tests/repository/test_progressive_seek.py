@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[2] / "app/src/main/java/com/transvibe/ap
 class ProgressiveSeekContracts(unittest.TestCase):
     def test_live_seeks_use_one_coverage_gate(self):
         src = (ROOT / "presentation/screens/PlayerPreviewScreen.kt").read_text()
-        self.assertIn("useController = !liveMode", src)
+        self.assertIn("useController = false", src)
         self.assertIn("fun requestLiveSeek(positionMs: Long)", src)
         self.assertIn("ProgressiveSeekPolicy.canUsePage(matchingLive, loadedCoverage, loadedRange, requested)", src)
         self.assertIn("pendingSeekMs = requested", src)
