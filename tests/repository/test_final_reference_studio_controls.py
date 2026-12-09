@@ -29,6 +29,20 @@ class FinalReferenceStudioControls(unittest.TestCase):
                       "if (liveMode) requestLiveSeek(it.startUs / 1000L)"):
             self.assertIn(token, s)
 
+    def test_control_visibility_uses_receiver_free_composable(self):
+        s = PLAYER.read_text(encoding="utf-8")
+        screen, helper = s.split("private fun StudioControlsVisibility(", 1)
+        self.assertNotIn("AnimatedVisibility(", screen)
+        self.assertEqual(screen.count("StudioControlsVisibility("), 2)
+        self.assertIn("visible = seekFeedbackText != null", screen)
+        self.assertIn("visible = showControls", screen)
+        self.assertIn("content: @Composable () -> Unit", helper)
+        self.assertIn("AnimatedVisibility(", helper)
+        self.assertIn("modifier = modifier", helper)
+        self.assertIn("enter = fadeIn()", helper)
+        self.assertIn("exit = fadeOut()", helper)
+        self.assertEqual(s.count("AnimatedVisibility("), 1)
+
     def test_auto_hide_does_not_interrupt_scrubbing_or_waiting(self):
         s = PLAYER.read_text(encoding="utf-8")
         self.assertIn("showControls && isPlaying && sliderPositionMs == null && pendingSeekMs == null && !waitingForSubtitles", s)

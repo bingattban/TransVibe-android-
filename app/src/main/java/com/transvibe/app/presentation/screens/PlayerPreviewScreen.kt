@@ -599,10 +599,8 @@ fun PlayerPreviewScreen(
                     }
                 )
 
-                AnimatedVisibility(
+                StudioControlsVisibility(
                     visible = seekFeedbackText != null,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
                     modifier = Modifier.align(Alignment.Center)
                 ) {
                     Surface(
@@ -620,10 +618,8 @@ fun PlayerPreviewScreen(
                     }
                 }
 
-                AnimatedVisibility(
+                StudioControlsVisibility(
                     visible = showControls,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
@@ -1644,6 +1640,23 @@ private fun StudioBentoMetricCard(
                 overflow = TextOverflow.Ellipsis
             )
         }
+    }
+}
+
+// Resolve the receiver-free animation outside the nested ColumnScope/BoxScope.
+@Composable
+private fun StudioControlsVisibility(
+    visible: Boolean,
+    modifier: Modifier,
+    content: @Composable () -> Unit
+) {
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = fadeIn(),
+        exit = fadeOut()
+    ) {
+        content()
     }
 }
 
