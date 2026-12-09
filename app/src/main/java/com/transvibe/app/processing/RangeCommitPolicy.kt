@@ -6,6 +6,7 @@ import com.transvibe.app.persistence.TranslationEntity
 import com.transvibe.app.persistence.VerifiedSubtitleRangeEntity
 import com.transvibe.app.translation.TranslationReusePolicy
 import com.transvibe.app.translation.TranslationRoutingPolicy
+import com.transvibe.app.translation.TranslationSourceSelection
 
 /** Validates the proposed write, not the codec itself. The future executor
  * must prove complete decoded/processed coverage (including silence). */
@@ -28,8 +29,7 @@ internal object RangeCommitPolicy {
             val byId = translations.associateBy { it.segmentId }
             require(translations.size == segments.size && byId.size == segments.size)
             require(segments.all { segment ->
-                val source = segment.detectedLanguage?.takeIf { it != "unknown" && it != "auto" }
-                    ?: job.sourceLanguageSetting.takeIf { it != "unknown" && it != "auto" }
+                val source = TranslationSourceSelection.resolve(job.sourceLanguageSetting, segment.detectedLanguage)
                 val route = TranslationRoutingPolicy.planRoute(source, job.targetLanguageSetting)
                 TranslationReusePolicy.completed(byId[segment.segmentId], segment, route,
                     TranslationReusePolicy.fingerprint(job, segment, route))

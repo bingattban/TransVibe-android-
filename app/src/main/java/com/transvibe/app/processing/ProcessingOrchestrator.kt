@@ -40,6 +40,8 @@ import com.transvibe.app.translation.TranslationPipeline
 import com.transvibe.app.translation.TranslationPackPreflight
 import com.transvibe.app.translation.TranslationReusePolicy
 import com.transvibe.app.translation.TranslationRoutingPolicy
+import com.transvibe.app.translation.TranslationSourceSelection
+import com.transvibe.app.translation.TranslationFailureDiagnostic
 import com.transvibe.app.translation.MlKitTranslationEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -790,8 +792,7 @@ class ProcessingOrchestrator(
             onSegmentDone?.invoke(0, translatableCount)
             for (ent in entities) {
                 if (ent.originalText.isBlank()) continue
-                val resolvedSrc = ent.detectedLanguage?.takeIf { it != "unknown" && it != "auto" }
-                    ?: sourceLangHint.takeIf { it != "auto" && it != "unknown" }
+                val resolvedSrc = TranslationSourceSelection.resolve(sourceLangHint, ent.detectedLanguage)
 
                 val route = TranslationRoutingPolicy.planRoute(resolvedSrc, targetLang)
                 val fingerprint = TranslationReusePolicy.fingerprint(job, ent, route)
@@ -834,6 +835,7 @@ class ProcessingOrchestrator(
 
                 if (!outcome.isFullyComplete) {
                     checkpoint.flush()
+                    Log.w("TransVibeTranslation", TranslationFailureDiagnostic.describe(outcome, route))
                     return Result.failure(IllegalStateException(outcome.errorMessage ?: "Translation failed"))
                 }
                 translatedCount++

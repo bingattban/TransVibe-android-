@@ -14,6 +14,8 @@ import com.transvibe.app.persistence.TranslationEntity
 import com.transvibe.app.translation.TranslationPipeline
 import com.transvibe.app.translation.TranslationReusePolicy
 import com.transvibe.app.translation.TranslationRoutingPolicy
+import com.transvibe.app.translation.TranslationSourceSelection
+import com.transvibe.app.translation.TranslationFailureDiagnostic
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -86,14 +88,13 @@ internal class VerifiedRangeExecutor(
         if (job.targetLanguageSetting == "ar") {
             for (segment in segments) {
                 currentCoroutineContext().ensureActive()
-                val source = segment.detectedLanguage?.takeIf { it != "unknown" && it != "auto" }
-                    ?: job.sourceLanguageSetting.takeIf { it != "unknown" && it != "auto" }
+                val source = TranslationSourceSelection.resolve(job.sourceLanguageSetting, segment.detectedLanguage)
                 val route = TranslationRoutingPolicy.planRoute(source, job.targetLanguageSetting)
                 route.requiredPacks.forEach { acquirePack(it) }
                 val outcome = pipeline.translateSegment(segment.segmentId, segment.originalText,
                     source, job.targetLanguageSetting)
                 check(outcome.isFullyComplete && outcome.segmentId == segment.segmentId) {
-                    "RANGE_TRANSLATION_FAILED"
+                    "RANGE_TRANSLATION_FAILED: " + TranslationFailureDiagnostic.describe(outcome, route)
                 }
                 translations.add(TranslationEntity(segment.segmentId, job.jobId, outcome.sourceLang,
                     job.targetLanguageSetting, outcome.englishIntermediate, outcome.finalArabic,
