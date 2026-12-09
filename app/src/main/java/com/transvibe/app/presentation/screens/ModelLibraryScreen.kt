@@ -225,12 +225,27 @@ fun ModelLibraryScreen(
                     SectionHeader("Silero VAD", if (isArabic) "كشف الكلام المحلي" else "Local speech detection")
                 }
                 item {
+                    val vadScheme = MaterialTheme.colorScheme
                     GlassCard(highlighted = vadInstalled) {
                         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("silero_vad.onnx", fontWeight = FontWeight.Bold)
-                            Text(if (vadInstalled) (if (isArabic) "مثبت وتم التحقق من بصمته" else "Installed, checksum verified")
-                                else (if (isArabic) "غير مثبت — التنزيل اختياري" else "Not installed — optional download"))
-                            Text(if (isArabic) "الحجم 644 كيلوبايت. لا يضاف إلى التطبيق تلقائياً." else "644 KB. Not bundled or downloaded automatically.")
+                            Text(
+                                "silero_vad.onnx",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = vadScheme.onSurface
+                            )
+                            Text(
+                                text = if (vadInstalled) (if (isArabic) "مثبت وتم التحقق من بصمته" else "Installed, checksum verified")
+                                else (if (isArabic) "غير مثبت — التنزيل اختياري" else "Not installed — optional download"),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (vadInstalled) LocalStatusColors.current.ready else vadScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = if (isArabic) "الحجم 644 كيلوبايت. لا يضاف إلى التطبيق تلقائياً." else "644 KB. Not bundled or downloaded automatically.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = vadScheme.onSurfaceVariant
+                            )
                             FilledTonalButton(onClick = { viewModel.installVadModel(null) }, enabled = transferMsg == null, modifier = Modifier.fillMaxWidth()) {
                                 Text(if (isArabic) "تنزيل من المصدر الرسمي" else "Download official model")
                             }

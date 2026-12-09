@@ -153,7 +153,7 @@ fun TransVibeNavGraph(
         }
     }
     val startDest = when {
-        !initialNotificationJobId.isNullOrBlank() -> "results/$initialNotificationJobId"
+        !initialNotificationJobId.isNullOrBlank() -> "player/$initialNotificationJobId"
         onboardingDone -> Routes.HOME
         else -> Routes.WELCOME
     }
@@ -256,8 +256,8 @@ fun TransVibeNavGraph(
                         onBenchmark = { navController.navigate(Routes.BENCHMARK) },
                         onOpenProcessing = { navController.navigate(Routes.PROCESSING) { launchSingleTop = true } },
                         onOpenJob = { jobId ->
-                            viewModel.loadJobCues(jobId)
-                            navController.navigate("results/$jobId")
+                            // The studio loads its own saved project by ID.
+                            navController.navigate("player/$jobId")
                         }
                     )
                 }
@@ -334,7 +334,7 @@ fun TransVibeNavGraph(
                             }
                         },
                         onOpenResults = { jobId ->
-                            navController.navigate("results/$jobId") {
+                            navController.navigate("player/$jobId") {
                                 popUpTo(Routes.HOME)
                             }
                         },
@@ -353,7 +353,15 @@ fun TransVibeNavGraph(
                         viewModel = viewModel,
                         isArabic = isArabic,
                         onBack = { navController.popBackStack() },
-                        onPreviewPlayer = { navController.navigate("player/$jobId") }
+                        onPreviewPlayer = {
+                            val previous = navController.previousBackStackEntry
+                            if (previous?.destination?.route == Routes.PLAYER &&
+                                previous.arguments?.getString("jobId") == jobId) {
+                                navController.popBackStack()
+                            } else {
+                                navController.navigate("player/$jobId")
+                            }
+                        }
                     )
                 }
                 composable(
@@ -365,7 +373,13 @@ fun TransVibeNavGraph(
                         jobId = previewJobId,
                         viewModel = viewModel,
                         isArabic = isArabic,
-                        onBack = { navController.popBackStack() }
+                        onBack = {
+                            if (!navController.popBackStack()) navController.navigate(Routes.HOME) {
+                                popUpTo(Routes.PLAYER) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenResultsEditor = { navController.navigate("results/$previewJobId") { launchSingleTop = true } }
                     )
                 }
                 composable(
@@ -387,8 +401,8 @@ fun TransVibeNavGraph(
                         isArabic = isArabic,
                         onBack = { navController.popBackStack() },
                         onOpenJob = { jobId ->
-                            viewModel.loadJobCues(jobId)
-                            navController.navigate("results/$jobId")
+                            // The studio loads its own saved project by ID.
+                            navController.navigate("player/$jobId")
                         }
                     )
                 }
