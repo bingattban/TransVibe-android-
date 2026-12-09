@@ -355,7 +355,8 @@ private fun PipelineTimelineCard(progress: ProcessingProgress?, isArabic: Boolea
                 progress.stageLabel.startsWith("Translation", ignoreCase = true) -> 3
             progress.warningMessage?.contains("AUDIO_NO_PCM") == true -> 1
             progress.warningMessage?.contains("VAD_NO_SPEECH") == true ||
-                progress.warningMessage?.contains("ASR_NO_TRANSCRIPT") == true -> 2
+                progress.warningMessage?.contains("ASR_NO_TRANSCRIPT") == true ||
+                progress.warningMessage?.contains("ASR_MOONSHINE_AR_") == true -> 2
             else -> 0
         }
         else -> 0
@@ -513,11 +514,14 @@ private fun ProcessingErrorBanner(
         val pair = Regex("TRANSLATION_PACK_MISSING:\\s*([a-z]+->[a-z]+)")
             .find(progress.warningMessage.orEmpty())?.groupValues?.get(1).orEmpty()
         "حزمة الترجمة غير مثبتة ($pair). حمّل الحزمة المطلوبة من حزم الترجمة، ثم أعد ترجمة النص المحفوظ. إذا كانت لغة الفيديو معروفة، حددها بدل الكشف التلقائي عند بدء مهمة جديدة."
+    } else if (progress.warningMessage?.contains("ASR_MOONSHINE_AR_EMPTY_RESULT") == true) {
+        if (isArabic) "لم يُرجع Moonshine Arabic نصاً لأحد المقاطع غير الصامتة حتى بعد المعالجة المحدودة. لم يتم اعتماد المهمة كمكتملة. تحقق من أن لغة الصوت عربية وجرّب مجدداً."
+        else "Moonshine Arabic returned no text for a non-silent window after bounded decoding. The job is not complete; verify Arabic speech and retry."
     } else if (noTranscript && isArabic) {
         when {
             progress.warningMessage?.contains("AUDIO_NO_PCM") == true -> "تعذر استخراج الصوت من الفيديو. تأكد من وجود مسار صوتي صالح."
             progress.warningMessage?.contains("VAD_NO_SPEECH") == true -> "لم يُكتشف كلام واضح في الصوت. تحقق من مستوى الصوت وأعد المحاولة."
-            else -> "لم ينتج Whisper أي كلمات. تحقق من لغة الفيديو والنموذج، ثم أعد المحاولة."
+            else -> "لم ينتج محرك التفريغ أي كلمات. تحقق من لغة الفيديو والنموذج، ثم أعد المحاولة."
         }
     } else progress.warningMessage ?: if (isArabic) "توقفت المعالجة؛ راجع حزم الترجمة والنماذج." else "Processing stopped; check translation packs and models."
 

@@ -7,6 +7,9 @@ import com.transvibe.app.domain.ModelDefinition
 import com.transvibe.app.domain.ModelProfile
 import com.transvibe.app.domain.TranscriptSegment
 import com.transvibe.app.nativebridge.SherpaNativeBridge
+import com.transvibe.app.media.Timebase
+import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -49,29 +52,46 @@ class MoonshineArabicEngine : AsrEngine {
             )
         }
         val startMs = System.currentTimeMillis()
-        val text = recognizer.transcribe(segment.pcmSamples, segment.sampleRateHz)
-            .getOrElse { return@withContext Result.failure(it) }.text
-
-        val elapsedMs = System.currentTimeMillis() - startMs
-        val seg = TranscriptSegment(
-            segmentId = "moon_${segment.index}_0",
-            sourceIndex = segment.index,
-            startUs = segment.startUs,
-            endUs = segment.endUs,
-            text = text,
-            language = "ar",
-            engineId = engineId,
-            modelId = model.modelId
-        )
-        Result.success(
-            AsrResult(
-                segments = if (text.isBlank()) emptyList() else listOf(seg),
+        try {
+            val parts = MoonshineArabicDecodePolicy.decode(
+                segment.pcmSamples, segment.sampleRateHz,
+                onRetry = { samples ->
+                    Log.w("TransVibeASR", "ASR_MOONSHINE_AR_RETRY: samples=$samples")
+                }
+            ) { samples ->
+                recognizer.transcribe(samples, segment.sampleRateHz).getOrThrow().text
+            }
+            val segments = parts.mapIndexed { order, part ->
+                val startUs = segment.startUs + Timebase.samplesToMicros(part.firstSample.toLong(), segment.sampleRateHz.toLong())
+                val endUs = minOf(segment.endUs, segment.startUs +
+                    Timebase.samplesToMicros(part.endSample.toLong(), segment.sampleRateHz.toLong()))
+                check(startUs < endUs) { "ASR_MOONSHINE_AR_INVALID_TIMESTAMP" }
+                TranscriptSegment(
+                    segmentId = "moon_${segment.index}_$order",
+                    sourceIndex = segment.index,
+                    startUs = startUs,
+                    endUs = endUs,
+                    text = part.text,
+                    language = "ar",
+                    engineId = engineId,
+                    modelId = model.modelId
+                )
+            }
+            Result.success(AsrResult(
+                segments = segments,
                 detectedLanguage = "ar",
-                inferenceDurationMs = elapsedMs,
+                inferenceDurationMs = System.currentTimeMillis() - startMs,
                 engineId = engineId,
                 modelId = model.modelId
-            )
-        )
+            ))
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            // Do not log the raw native exception or transcript.
+            Log.w("TransVibeASR", if (e.message?.startsWith("ASR_MOONSHINE_AR_EMPTY_RESULT:") == true)
+                "ASR_MOONSHINE_AR_EMPTY_RESULT" else "ASR_MOONSHINE_AR_DECODE_FAILED")
+            Result.failure(e)
+        }
     }
 
     override fun cancelActive() {}
