@@ -161,6 +161,14 @@ class ProcessingOrchestrator(
 
             val existing = jobDao.getJob(jobId)
             telemetry.setInput(inspection.durationUs / 1000L, existing != null)
+            if (existing == null) {
+                RoutingPolicy.resolveNewJobLanguageCompatibility(model, sourceLang, targetLang).getOrElse { error ->
+                    _progress.value = ProcessingProgress(jobId, JobState.FAILED, "Language selection", 0L,
+                        inspection.durationUs / 1000L, System.currentTimeMillis() - startedMs,
+                        asrEngine.engineId, model.modelId, warningMessage = error.message)
+                    return Result.failure(error)
+                }
+            }
             var rangeRecovery: RangeRecoverySnapshot? = null
             val resumeFromUs = if (existing != null) {
                 val snap = SessionSnapshot(
