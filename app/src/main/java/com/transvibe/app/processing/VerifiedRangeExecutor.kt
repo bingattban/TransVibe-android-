@@ -1,6 +1,8 @@
 package com.transvibe.app.processing
 
 import com.transvibe.app.domain.AsrEngine
+import com.transvibe.app.diagnostics.ProcessingPerformance
+import com.transvibe.app.diagnostics.PerformanceStage
 import com.transvibe.app.domain.AudioSegment
 import com.transvibe.app.domain.ModelProfile
 import com.transvibe.app.domain.VadEngine
@@ -28,8 +30,12 @@ internal class VerifiedRangeExecutor(
     private val pipeline: TranslationPipeline,
     private val acquirePack: suspend (String) -> Unit,
     private val nowMs: () -> Long,
+    private val telemetry: ProcessingPerformance? = null,
     private val commit: suspend (JobEntity, MediaTimeRange, List<TranscriptSegmentEntity>, List<TranslationEntity>) -> Unit
 ) {
+    private suspend fun <T> measured(stage: PerformanceStage, block: suspend () -> T): T =
+        if (telemetry == null) block() else telemetry.measure(stage, block)
+
     suspend fun execute(job: JobEntity, profile: ModelProfile, pcm: VerifiedRangePcm,
                         firstSourceIndex: Int): Int {
         val range = pcm.range
@@ -37,11 +43,12 @@ internal class VerifiedRangeExecutor(
         require(asr.engineId == job.actualEngineId && firstSourceIndex >= 0)
         require(pcm.samples16k.isNotEmpty() && pcm.samples16k.size <= ProcessingResourcePolicy.MAX_WINDOW_SAMPLES)
         require(pcm.firstSampleUs >= range.startUs && pcm.firstSampleUs < range.endUs)
-        val detected = if (vad is SileroVadEngine) {
-            vad.detectWithSource(pcm.samples16k, pcm.firstSampleUs, profile)
-        } else VadWindowResult(vad.detectSpeechRegions(pcm.samples16k, pcm.firstSampleUs, profile), false)
-        val admission = SpeechWindowAdmission.plan(pcm.samples16k, pcm.firstSampleUs,
-            profile.maxChunkDurationMs, detected)
+        val admission = measured(PerformanceStage.RANGE_VAD) {
+            val detected = if (vad is SileroVadEngine) {
+                vad.detectWithSource(pcm.samples16k, pcm.firstSampleUs, profile)
+            } else VadWindowResult(vad.detectSpeechRegions(pcm.samples16k, pcm.firstSampleUs, profile), false)
+            SpeechWindowAdmission.plan(pcm.samples16k, pcm.firstSampleUs, profile.maxChunkDurationMs, detected)
+        }
         // Do not certify a negative heuristic or empty ASR as a proven silent range.
         // Until device tests validate VAD negatives, only digital silence may commit zero rows.
         if (admission.regions.isEmpty()) {
@@ -66,8 +73,9 @@ internal class VerifiedRangeExecutor(
                 require(index < Int.MAX_VALUE && endUs > startUs)
                 val audio = AudioSegment(index, startUs, endUs,
                     pcmSamples = pcm.samples16k.copyOfRange(offset, end), vadConfidence = region.confidence)
-                val result = try { asr.transcribe(audio, job.sourceLanguageSetting).getOrThrow() }
-                             finally { audio.close() }
+                val result = try {
+                    measured(PerformanceStage.RANGE_ASR) { asr.transcribe(audio, job.sourceLanguageSetting).getOrThrow() }
+                } finally { audio.close() }
                 require(result.engineId == job.actualEngineId && result.modelId == job.actualModelId)
                 val words = result.segments.filter { it.text.isNotBlank() }
                 require(words.isNotEmpty()) { "RANGE_ASR_EMPTY" }
@@ -91,8 +99,10 @@ internal class VerifiedRangeExecutor(
                 val source = TranslationSourceSelection.resolve(job.sourceLanguageSetting, segment.detectedLanguage)
                 val route = TranslationRoutingPolicy.planRoute(source, job.targetLanguageSetting)
                 route.requiredPacks.forEach { acquirePack(it) }
-                val outcome = pipeline.translateSegment(segment.segmentId, segment.originalText,
-                    source, job.targetLanguageSetting)
+                val outcome = measured(PerformanceStage.RANGE_TRANSLATE) {
+                    pipeline.translateSegment(segment.segmentId, segment.originalText,
+                        source, job.targetLanguageSetting)
+                }
                 check(outcome.isFullyComplete && outcome.segmentId == segment.segmentId) {
                     "RANGE_TRANSLATION_FAILED: " + TranslationFailureDiagnostic.describe(outcome, route)
                 }
@@ -104,7 +114,7 @@ internal class VerifiedRangeExecutor(
         }
         RangeCommitPolicy.validate(job, range.startUs, range.endUs, range.endUs, segments, translations)
         currentCoroutineContext().ensureActive()
-        commit(job, range, segments.toList(), translations.toList())
+        measured(PerformanceStage.RANGE_COMMIT) { commit(job, range, segments.toList(), translations.toList()) }
         return segments.size
     }
 
@@ -112,8 +122,8 @@ internal class VerifiedRangeExecutor(
         /** The real Room transaction is the sole persistence path; no progress watermark is updated. */
         fun withDao(asr: AsrEngine, vad: VadEngine, pipeline: TranslationPipeline,
                     acquirePack: suspend (String) -> Unit, nowMs: () -> Long,
-                    dao: TranscriptDao): VerifiedRangeExecutor =
-            VerifiedRangeExecutor(asr, vad, pipeline, acquirePack, nowMs) { job, range, segments, translations ->
+                    dao: TranscriptDao, telemetry: ProcessingPerformance? = null): VerifiedRangeExecutor =
+            VerifiedRangeExecutor(asr, vad, pipeline, acquirePack, nowMs, telemetry) { job, range, segments, translations ->
                 dao.commitVerifiedRange(job.jobId, range.startUs, range.endUs, range.endUs, segments, translations)
             }
     }
