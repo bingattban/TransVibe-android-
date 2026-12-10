@@ -91,7 +91,7 @@ class MoonshineArabicDecodePolicyTest {
     }
 
     @Test fun arabicProfileVersionAndLimitAreIsolated() {
-        assertEquals(2, ModelProfiles.MOONSHINE_BASE_AR.profileVersion)
+        assertEquals(3, ModelProfiles.MOONSHINE_BASE_AR.profileVersion)
         assertEquals(8000L, ModelProfiles.MOONSHINE_BASE_AR.maxChunkDurationMs)
         assertEquals(15000L, ModelProfiles.MOONSHINE_TINY_EN.maxChunkDurationMs)
         assertEquals(1, ModelProfiles.WHISPER_TINY.profileVersion)
