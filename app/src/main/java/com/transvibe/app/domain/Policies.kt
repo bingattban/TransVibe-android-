@@ -28,6 +28,17 @@ object CacheInvalidationPolicy {
 }
 
 object RoutingPolicy {
+    // A single-language recognizer labels its output with its fixed language;
+    // it does not detect the actual spoken language. Require an explicit choice
+    // for new Moonshine jobs, while keeping legacy recovery compatible.
+    fun resolveNewJobLanguageCompatibility(model: ModelDefinition, requestedSourceLang: String, targetLang: String): Result<Unit> {
+        if ((model.engineType == EngineType.SHERPA_MOONSHINE_AR || model.engineType == EngineType.SHERPA_MOONSHINE_EN) &&
+            requestedSourceLang == "auto") {
+            return Result.failure(IllegalArgumentException("MOONSHINE_SOURCE_REQUIRED: Select the actual spoken language before using Moonshine."))
+        }
+        return resolveLanguageCompatibility(model, requestedSourceLang, targetLang)
+    }
+
     fun resolveLanguageCompatibility(
         model: ModelDefinition,
         requestedSourceLang: String,
