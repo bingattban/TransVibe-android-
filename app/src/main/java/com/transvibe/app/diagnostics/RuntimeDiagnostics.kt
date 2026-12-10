@@ -49,7 +49,7 @@ internal object RuntimeDiagnostics {
         val translation = TranslationFailureDiagnostic.code(message)
         if (translation != "TRANSLATION_FAILED") return translation
         val codes = listOf("MODEL_NOT_INSTALLED", "NATIVE_LIBRARY_NOT_FOUND", "AUDIO_NO_PCM",
-            "VAD_NO_SPEECH", "ASR_NO_TRANSCRIPT", "ASR_INVALID_PCM", "ASR_MOONSHINE_AR_EMPTY_RESULT",
+            "VAD_NO_SPEECH", "ASR_NO_TRANSCRIPT", "ASR_INVALID_PCM", "MOONSHINE_SOURCE_REQUIRED", "ASR_MOONSHINE_AR_EMPTY_RESULT",
             "ASR_MOONSHINE_AR_INVALID_PCM", "ASR_MOONSHINE_AR_INVALID_TIMESTAMP", "RANGE_TRANSLATION_FAILED")
         return codes.firstOrNull { message == it || message?.startsWith("$it:") == true }
             ?: "UNKNOWN"
