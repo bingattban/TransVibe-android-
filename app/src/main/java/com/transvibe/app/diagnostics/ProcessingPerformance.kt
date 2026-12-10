@@ -2,7 +2,7 @@ package com.transvibe.app.diagnostics
 
 import java.util.Locale
 
-internal enum class PerformanceStage { INSPECT, MODEL_OPEN, STREAM, ASR, TRANSLATE, VERIFIED_RANGES, PACK_PREFLIGHT, PRODUCER, RESAMPLE, VAD, ASR_PERSIST, FINALIZE, CLEANUP }
+internal enum class PerformanceStage { INSPECT, MODEL_OPEN, STREAM, ASR, TRANSLATE, VERIFIED_RANGES, PACK_PREFLIGHT, PRODUCER, DECODE, RESAMPLE, VAD, ASR_PERSIST, FINALIZE, CLEANUP }
 internal enum class PerformanceOutcome { COMPLETED, FAILED, CANCELLED }
 
 /** Attempt-local telemetry; no audio, filenames, paths or transcript text.
@@ -64,7 +64,12 @@ internal class ProcessingPerformance(
     @Synchronized
     fun record(stage: PerformanceStage, sinceMs: Long) {
         val elapsed = (clockMs() - sinceMs).coerceAtLeast(0L)
-        stages[stage] = (stages[stage] ?: 0L) + elapsed
+        recordElapsed(stage, elapsed)
+    }
+
+    @Synchronized
+    fun recordElapsed(stage: PerformanceStage, elapsedMs: Long) {
+        stages[stage] = (stages[stage] ?: 0L) + elapsedMs.coerceAtLeast(0L)
         if (stage == PerformanceStage.ASR) attempts++
     }
 
@@ -111,7 +116,7 @@ internal class ProcessingPerformance(
             " streamWallMs=${duration(PerformanceStage.STREAM)} asrCallWallMs=${duration(PerformanceStage.ASR)}" +
             " asrAttempts=$attempts translationWallMs=${duration(PerformanceStage.TRANSLATE)}" +
             " packPreflightMs=${duration(PerformanceStage.PACK_PREFLIGHT)} producerWallMs=${duration(PerformanceStage.PRODUCER)}" +
-            " resampleMs=${duration(PerformanceStage.RESAMPLE)} vadMs=${duration(PerformanceStage.VAD)}" +
+            " decodeActiveMs=${duration(PerformanceStage.DECODE)} resampleMs=${duration(PerformanceStage.RESAMPLE)} vadMs=${duration(PerformanceStage.VAD)}" +
             " asrPersistMs=${duration(PerformanceStage.ASR_PERSIST)} finalizeMs=${duration(PerformanceStage.FINALIZE)} cleanupMs=${duration(PerformanceStage.CLEANUP)}" +
             " sampledPssMaxKb=${sampledPss ?: "NA"} sampledThermalMax=${sampledThermal ?: "NA"} samples=$samples" +
             " pcmPeakBytes=$pcmPeak pcmRemainingBytes=$pcmRemaining fullJobRtf=$rtf" +
