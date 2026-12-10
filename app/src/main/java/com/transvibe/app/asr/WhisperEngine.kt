@@ -8,6 +8,9 @@ import com.transvibe.app.domain.ModelDefinition
 import com.transvibe.app.domain.ModelProfile
 import com.transvibe.app.domain.TranscriptSegment
 import com.transvibe.app.nativebridge.WhisperNativeBridge
+import com.transvibe.app.models.ModelCatalog
+import com.transvibe.app.diagnostics.RuntimeDiagnostics
+import com.transvibe.app.diagnostics.RuntimeEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -71,7 +74,7 @@ class WhisperEngine : AsrEngine {
                 return@withContext Result.failure(IllegalStateException("WhisperEngine not opened"))
             }
             val startMs = System.currentTimeMillis()
-            val rawSegments = WhisperNativeBridge.nativeTranscribe(
+            val initialSegments = WhisperNativeBridge.nativeTranscribe(
                 handle = handle,
                 pcmData = segment.pcmSamples,
                 numSamples = segment.pcmSamples.size,
@@ -80,6 +83,17 @@ class WhisperEngine : AsrEngine {
                 greedyOnly = profile.greedyOnly,
                 beamSize = profile.beamSize
             )
+            val rawSegments = if (model.modelId == ModelCatalog.WHISPER_TINY_ID) {
+                WhisperAutoLanguageRecovery.recover(segment.pcmSamples, segment.sampleRateHz,
+                    languageHint, model.supportedLanguages, initialSegments,
+                    onRetry = { accepted ->
+                        RuntimeDiagnostics.record(RuntimeEvent.ASR_LANGUAGE_RETRY,
+                            "model=${model.modelId} segment=${segment.index} accepted=$accepted")
+                    }) { samples ->
+                    WhisperNativeBridge.nativeTranscribe(handle, samples, samples.size,
+                        "auto", profile.defaultThreads, profile.greedyOnly, profile.beamSize)
+                }
+            } else initialSegments
             val elapsedMs = System.currentTimeMillis() - startMs
             val mapped = rawSegments.mapIndexedNotNull { idx, seg ->
                 val bounds = WhisperTimestampBounds.clip(segment.startUs, segment.endUs, seg.startMs, seg.endMs)
