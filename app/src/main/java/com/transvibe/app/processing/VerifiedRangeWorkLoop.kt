@@ -1,6 +1,7 @@
 package com.transvibe.app.processing
 
 import android.net.Uri
+import com.transvibe.app.diagnostics.ProcessingPerformance
 import com.transvibe.app.domain.ModelProfile
 import com.transvibe.app.media.MediaCodecAudioDecoder
 import com.transvibe.app.persistence.JobEntity
@@ -69,9 +70,9 @@ internal class VerifiedRangeWorkLoop(
         /** Real decoder + engine executor + durable Room receipts; no second model is opened. */
         fun withExecutor(job: JobEntity, profile: ModelProfile, uri: Uri,
                          decoder: MediaCodecAudioDecoder, executor: VerifiedRangeExecutor,
-                         dao: TranscriptDao): VerifiedRangeWorkLoop =
+                         dao: TranscriptDao, telemetry: ProcessingPerformance? = null): VerifiedRangeWorkLoop =
             VerifiedRangeWorkLoop({ dao.getVerifiedRanges(job.jobId) }, boundJob = job) { range ->
-                val pcm = VerifiedRangePcmReader.read(decoder, uri, job.selectedAudioTrackIndex, range)
+                val pcm = VerifiedRangePcmReader.read(decoder, uri, job.selectedAudioTrackIndex, range, telemetry)
                 val index = AsrRecoveryPolicy.nextSourceIndex(dao.maxSavedSourceIndex(job.jobId))
                 executor.execute(job, profile, pcm, index)
             }
