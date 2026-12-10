@@ -41,9 +41,12 @@ class MediaCodecAudioDecoder(
         uri: Uri,
         trackIndex: Int,
         startFromUs: Long,
-        endExclusiveUs: Long?
+        endExclusiveUs: Long?,
+        onDecodeMillis: ((Long) -> Unit)? = null
     ): Flow<DecodedAudioFrame> = flow {
         require(startFromUs >= 0L && (endExclusiveUs == null || endExclusiveUs > startFromUs))
+        val decoderStarted = System.nanoTime()
+        var emitWaitNs = 0L
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
@@ -128,7 +131,12 @@ class MediaCodecAudioDecoder(
                                 pcm16 = shorts
                             )
                             val clipped = PcmRangeClipper.clip(frame, startFromUs, endExclusiveUs)
-                            if (clipped != null) emit(clipped)
+                            if (clipped != null) {
+                                val emitStarted = System.nanoTime()
+                                try { emit(clipped) } finally {
+                                    emitWaitNs += (System.nanoTime() - emitStarted).coerceAtLeast(0L)
+                                }
+                            }
                             // A decoded buffer starting at the exclusive end is outside the
                             // requested range. Still release it before closing the decoder.
                             if (endExclusiveUs != null && frame.ptsUs >= endExclusiveUs) {
@@ -145,7 +153,9 @@ class MediaCodecAudioDecoder(
         } finally {
             try { codec?.stop() } catch (_: Throwable) {}
             try { codec?.release() } catch (_: Throwable) {}
-            extractor.release()
+            try { extractor.release() } finally {
+                onDecodeMillis?.invoke(((System.nanoTime() - decoderStarted - emitWaitNs).coerceAtLeast(0L)) / 1_000_000L)
+            }
         }
     }.flowOn(Dispatchers.IO)
 }
