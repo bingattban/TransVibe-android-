@@ -261,8 +261,10 @@ class ProcessingOrchestrator(
             // Fresh, explicitly selected language only. Do not guess an auto-language
             // or prevent recovery/retranslation of saved transcripts.
             if (existing == null) {
-                val preflight = TranslationPackPreflight.check(sourceLang, targetLang,
-                    translationEngine::isPackInstalled)
+                val preflight = telemetry.measure(PerformanceStage.PACK_PREFLIGHT) {
+                    TranslationPackPreflight.check(sourceLang, targetLang,
+                        translationEngine::isPackInstalled)
+                }
                 preflight.exceptionOrNull()?.let { error ->
                     jobDao.updateProgress(jobId, JobState.FAILED.name, 0L, System.currentTimeMillis())
                     _progress.value = ProcessingProgress(jobId, JobState.FAILED,
@@ -293,7 +295,7 @@ class ProcessingOrchestrator(
                     .withVerifiedCoverage(restored, snapshot.segments.isNotEmpty())
             }
             var progressiveAvailable = existing == null
-            val progressiveSession = TranslationBatchSession()
+            val progressiveSession = TranslationBatchSession(jobId, "progressive")
             val totalAudioMs = inspection.durationUs / 1000L
             val pcmBudget = PcmQueueBudget(resourcePlan.queueCapacity)
             val channel = Channel<ProgressiveWindowItem>(
@@ -312,6 +314,8 @@ class ProcessingOrchestrator(
             try {
                 coroutineScope {
                 val producer = launch(Dispatchers.IO) {
+                    val producerStarted = telemetry.now()
+                    try {
                     val maxWindowSamples = ProcessingResourcePolicy.MAX_WINDOW_SAMPLES
                     var windowLimit = ProgressivePlayback.windowSamples(existing == null, false, maxWindowSamples)
                     val windowBuf = FloatArray(maxWindowSamples)
@@ -322,11 +326,13 @@ class ProcessingOrchestrator(
 
                     decoder.streamDecodedPcm(mediaUri, trackIndex, resumeFromUs).collect { frame ->
                         if (frame.pcm16.isNotEmpty()) decodedFrames.incrementAndGet()
-                        val resampled = resampler.resampleToMono16kFloat(
-                            frame.pcm16,
-                            frame.sampleRateHz,
-                            frame.channelCount
-                        )
+                        val resampled = telemetry.measure(PerformanceStage.RESAMPLE) {
+                            resampler.resampleToMono16kFloat(
+                                frame.pcm16,
+                                frame.sampleRateHz,
+                                frame.channelCount
+                            )
+                        }
                         var offset = 0
                         while (offset < resampled.size) {
                             if (windowCount == 0) {
@@ -347,6 +353,7 @@ class ProcessingOrchestrator(
                                     candidateSegments = candidateSegments,
                                     vadFallbackWindows = vadFallbackWindows,
                                     admissionStats = admissionStats,
+                                    telemetry = telemetry,
                                     nextIndex = {
                                         check(chunkIdx < Int.MAX_VALUE) { "ASR_SOURCE_INDEX_EXHAUSTED" }
                                         chunkIdx++
@@ -386,6 +393,7 @@ class ProcessingOrchestrator(
                             candidateSegments = candidateSegments,
                             vadFallbackWindows = vadFallbackWindows,
                             admissionStats = admissionStats,
+                            telemetry = telemetry,
                             nextIndex = {
                                         check(chunkIdx < Int.MAX_VALUE) { "ASR_SOURCE_INDEX_EXHAUSTED" }
                                         chunkIdx++
@@ -393,6 +401,9 @@ class ProcessingOrchestrator(
                         )
                     }
                     channel.close()
+                    } finally {
+                        telemetry.record(PerformanceStage.PRODUCER, producerStarted)
+                    }
                 }
 
                 val consumer = launch(Dispatchers.Default) {
@@ -495,11 +506,13 @@ class ProcessingOrchestrator(
                                     modelId = ts.modelId
                                 )
                             }
-                            transcriptDao.commitAsrSegment(
-                                jobId, JobState.RECOGNIZING.name,
-                                AsrRecoveryPolicy.resumeCheckpoint(seg.endUs, inspection.durationUs),
-                                System.currentTimeMillis(), entities
-                            )
+                            telemetry.measure(PerformanceStage.ASR_PERSIST) {
+                                transcriptDao.commitAsrSegment(
+                                    jobId, JobState.RECOGNIZING.name,
+                                    AsrRecoveryPolicy.resumeCheckpoint(seg.endUs, inspection.durationUs),
+                                    System.currentTimeMillis(), entities
+                                )
+                            }
                             // Translate only newly saved rows, using one bounded translator session.
                             // An early translation failure must not discard the remaining ASR.
                             if (progressiveAvailable) {
@@ -554,7 +567,7 @@ class ProcessingOrchestrator(
                 check(pcmBudget.activeBytes == 0) { "RANGE_HANDOFF_PCM_LEAK" }
                 val rangeDecoder = decoder as? MediaCodecAudioDecoder
                     ?: error("RANGE_DECODER_UNSUPPORTED")
-                val rangeSession = TranslationBatchSession()
+                val rangeSession = TranslationBatchSession(jobId, "verified_ranges")
                 try {
                     val executor = VerifiedRangeExecutor.withDao(asrEngine, vadEngine, rangeSession.pipeline,
                         { language -> if (rangeSession.leasedPacks.add(language)) {
@@ -597,7 +610,7 @@ class ProcessingOrchestrator(
             RuntimeDiagnostics.record(RuntimeEvent.ASR_SUMMARY,
                 "job=${RuntimeDiagnostics.job(jobId)} decodedFrames=${decodedFrames.get()} candidates=${candidateSegments.get()}" +
                     " asrCalls=${asrCalls.get()} recognized=${recognizedSegments.get()} saved=$savedTextSegments result=$absenceCode")
-            RuntimeDiagnostics.record(RuntimeEvent.VAD_SUMMARY, admissionStats.summary())
+            RuntimeDiagnostics.record(RuntimeEvent.VAD_SUMMARY, "job=${RuntimeDiagnostics.job(jobId)} " + admissionStats.summary())
             if (absenceCode != "TRANSCRIPT_AVAILABLE") {
                 val message = when (absenceCode) {
                     "AUDIO_NO_PCM" -> "AUDIO_NO_PCM: Audio decoder returned no PCM frames"
@@ -647,6 +660,7 @@ class ProcessingOrchestrator(
                 }
             }
 
+            telemetry.measure(PerformanceStage.FINALIZE) {
             if (handoff != null) {
                 transcriptDao.finishVerifiedRangeJob(jobId, System.currentTimeMillis())
             } else {
@@ -654,6 +668,7 @@ class ProcessingOrchestrator(
                     check(jobDao.saveLiveCoverage(jobId, inspection.durationUs) == 1) { "LIVE_JOB_NOT_FOUND" }
                 }
                 jobDao.updateProgress(jobId, JobState.COMPLETED.name, inspection.durationUs, System.currentTimeMillis())
+            }
             }
             _progress.value = ProcessingProgress(
                 jobId, JobState.COMPLETED, "Completed",
@@ -693,6 +708,7 @@ class ProcessingOrchestrator(
         } finally {
             _progressivePlayback.value = _progressivePlayback.value?.stop()
             playbackDemand.set(null)
+            val cleanupStarted = telemetry.now()
             try {
                 try {
                     asrEngine.close()
@@ -703,6 +719,7 @@ class ProcessingOrchestrator(
                 if (outcome == PerformanceOutcome.COMPLETED) outcome = PerformanceOutcome.FAILED
                 throw t
             } finally {
+                telemetry.record(PerformanceStage.CLEANUP, cleanupStarted)
                 telemetry.sample(force = true)
                 Log.i("TransVibePerf", "job=${jobId.take(8)} model=${model.modelId} threads=${resourcePlan.threads} " +
                     telemetry.summary(outcome))
@@ -722,14 +739,17 @@ class ProcessingOrchestrator(
         candidateSegments: AtomicInteger,
         vadFallbackWindows: AtomicInteger,
         admissionStats: SpeechAdmissionStats,
+        telemetry: ProcessingPerformance,
         nextIndex: () -> Int
     ) {
-        val result = if (vadEngine is SileroVadEngine) {
-            vadEngine.detectWithSource(pcm, baseStartUs, profile)
-        } else {
-            VadWindowResult(vadEngine.detectSpeechRegions(pcm, baseStartUs, profile), false)
+        val (result, decision) = telemetry.measure(PerformanceStage.VAD) {
+            val result = if (vadEngine is SileroVadEngine) {
+                vadEngine.detectWithSource(pcm, baseStartUs, profile)
+            } else {
+                VadWindowResult(vadEngine.detectSpeechRegions(pcm, baseStartUs, profile), false)
+            }
+            result to SpeechWindowAdmission.plan(pcm, baseStartUs, profile.maxChunkDurationMs, result)
         }
-        val decision = SpeechWindowAdmission.plan(pcm, baseStartUs, profile.maxChunkDurationMs, result)
         admissionStats.recordWindow(pcm.size, result.verifiedNative, decision.reason)
         if (decision.reason == SpeechAdmissionReason.RMS_RESCUE ||
             decision.reason == SpeechAdmissionReason.QUIET_NATIVE_RESCUE) {
@@ -801,8 +821,12 @@ class ProcessingOrchestrator(
         var reusedCount = 0
         val pipeline = session?.pipeline ?: TranslationPipeline(translationEngine)
         val translationStartedMs = android.os.SystemClock.elapsedRealtime()
+        var persistMs = 0L
         val checkpoint = RecoverableCheckpoint<TranslationEntity>(16) { rows ->
-            transcriptDao.upsertTranslations(rows)
+            val started = android.os.SystemClock.elapsedRealtime()
+            try { transcriptDao.upsertTranslations(rows) } finally {
+                persistMs += (android.os.SystemClock.elapsedRealtime() - started).coerceAtLeast(0L)
+            }
         }
         val leasedPacks = session?.leasedPacks ?: mutableSetOf<String>()
 
@@ -870,6 +894,10 @@ class ProcessingOrchestrator(
                 checkpoint.flush()
             }
         } finally {
+            session?.let {
+                it.batchMs += (android.os.SystemClock.elapsedRealtime() - translationStartedMs).coerceAtLeast(0L)
+                it.persistMs += persistMs
+            }
             if (session == null) {
                 try {
                     withContext(NonCancellable) {
@@ -881,17 +909,21 @@ class ProcessingOrchestrator(
                         " cacheHits=" + pipeline.cacheHits + " persistedReused=" + reusedCount +
                         " elapsedMs=" + (android.os.SystemClock.elapsedRealtime() - translationStartedMs))
                     RuntimeDiagnostics.record(RuntimeEvent.TRANSLATION_SUMMARY,
-                        "job=${RuntimeDiagnostics.job(jobId)} engineCalls=${pipeline.engineCalls}" +
+                        "job=${RuntimeDiagnostics.job(jobId)} phase=stored_pass engineCalls=${pipeline.engineCalls}" +
                             " cacheHits=${pipeline.cacheHits} persistedReused=$reusedCount" +
-                            " elapsedMs=${android.os.SystemClock.elapsedRealtime() - translationStartedMs}")
+                            " elapsedMs=${android.os.SystemClock.elapsedRealtime() - translationStartedMs}" +
+                            " translationPersistMs=$persistMs " + pipeline.timingFields())
                 }
             }
         }
     }
 
-    private inner class TranslationBatchSession {
+    private inner class TranslationBatchSession(val jobId: String, val phase: String) {
         val pipeline = TranslationPipeline(translationEngine)
         val leasedPacks = mutableSetOf<String>()
+        val startedMs = android.os.SystemClock.elapsedRealtime()
+        var batchMs = 0L
+        var persistMs = 0L
     }
 
     private suspend fun releaseProgressiveSession(session: TranslationBatchSession) {
@@ -901,6 +933,10 @@ class ProcessingOrchestrator(
             }
         } finally {
             session.leasedPacks.forEach { translationPackManager.releasePackLease(it) }
+            RuntimeDiagnostics.record(RuntimeEvent.TRANSLATION_SUMMARY,
+                "job=${RuntimeDiagnostics.job(session.jobId)} phase=${session.phase} engineCalls=${session.pipeline.engineCalls}" +
+                    " cacheHits=${session.pipeline.cacheHits} sessionWallMs=${android.os.SystemClock.elapsedRealtime() - session.startedMs}" +
+                    " batchMs=${session.batchMs} translationPersistMs=${session.persistMs} " + session.pipeline.timingFields())
         }
     }
 
