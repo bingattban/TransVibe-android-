@@ -2,7 +2,7 @@ package com.transvibe.app.diagnostics
 
 import java.util.Locale
 
-internal enum class PerformanceStage { INSPECT, MODEL_OPEN, STREAM, ASR, TRANSLATE, VERIFIED_RANGES }
+internal enum class PerformanceStage { INSPECT, MODEL_OPEN, STREAM, ASR, TRANSLATE, VERIFIED_RANGES, PACK_PREFLIGHT, PRODUCER, DECODE, RESAMPLE, VAD, ASR_PERSIST, FINALIZE, CLEANUP, RANGE_DECODE, RANGE_RESAMPLE, RANGE_VAD, RANGE_ASR, RANGE_TRANSLATE, RANGE_COMMIT }
 internal enum class PerformanceOutcome { COMPLETED, FAILED, CANCELLED }
 
 /** Attempt-local telemetry; no audio, filenames, paths or transcript text.
@@ -64,7 +64,12 @@ internal class ProcessingPerformance(
     @Synchronized
     fun record(stage: PerformanceStage, sinceMs: Long) {
         val elapsed = (clockMs() - sinceMs).coerceAtLeast(0L)
-        stages[stage] = (stages[stage] ?: 0L) + elapsed
+        recordElapsed(stage, elapsed)
+    }
+
+    @Synchronized
+    fun recordElapsed(stage: PerformanceStage, elapsedMs: Long) {
+        stages[stage] = (stages[stage] ?: 0L) + elapsedMs.coerceAtLeast(0L)
         if (stage == PerformanceStage.ASR) attempts++
     }
 
@@ -110,10 +115,16 @@ internal class ProcessingPerformance(
             " inspectMs=${duration(PerformanceStage.INSPECT)} modelOpenMs=${duration(PerformanceStage.MODEL_OPEN)}" +
             " streamWallMs=${duration(PerformanceStage.STREAM)} asrCallWallMs=${duration(PerformanceStage.ASR)}" +
             " asrAttempts=$attempts translationWallMs=${duration(PerformanceStage.TRANSLATE)}" +
+            " packPreflightMs=${duration(PerformanceStage.PACK_PREFLIGHT)} producerWallMs=${duration(PerformanceStage.PRODUCER)}" +
+            " decodeActiveMs=${duration(PerformanceStage.DECODE)} resampleMs=${duration(PerformanceStage.RESAMPLE)} vadMs=${duration(PerformanceStage.VAD)}" +
+            " asrPersistMs=${duration(PerformanceStage.ASR_PERSIST)} finalizeMs=${duration(PerformanceStage.FINALIZE)} cleanupMs=${duration(PerformanceStage.CLEANUP)}" +
             " sampledPssMaxKb=${sampledPss ?: "NA"} sampledThermalMax=${sampledThermal ?: "NA"} samples=$samples" +
             " pcmPeakBytes=$pcmPeak pcmRemainingBytes=$pcmRemaining fullJobRtf=$rtf" +
             " firstPlayableMs=" + (firstPlayableMs?.toString() ?: "NA") +
             " verifiedRangeWallMs=${duration(PerformanceStage.VERIFIED_RANGES)}" +
+            " rangeDecodeActiveMs=${duration(PerformanceStage.RANGE_DECODE)} rangeResampleMs=${duration(PerformanceStage.RANGE_RESAMPLE)}" +
+            " rangeVadMs=${duration(PerformanceStage.RANGE_VAD)} rangeAsrMs=${duration(PerformanceStage.RANGE_ASR)}" +
+            " rangeTranslateMs=${duration(PerformanceStage.RANGE_TRANSLATE)} rangeCommitMs=${duration(PerformanceStage.RANGE_COMMIT)}" +
             " priorityRanges=$priorityRanges gapRanges=$gapRanges committedRangeUs=$committedRangeUs" +
             " asrInputMeasuredCalls=$asrInputMeasuredCalls" +
             " asrInputAudioUs=${if (asrInputMeasuredCalls > 0L) asrInputAudioUs.toString() else "NA"}" +

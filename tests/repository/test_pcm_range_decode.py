@@ -11,10 +11,14 @@ class PcmRangeDecode(unittest.TestCase):
         self.assertIn("MediaExtractor.SEEK_TO_PREVIOUS_SYNC", src)
         self.assertNotIn("MediaExtractor.SEEK_TO_CLOSEST_SYNC", src)
         self.assertIn("PcmRangeClipper.clip(frame, startFromUs, endExclusiveUs)", src)
-        self.assertIn("if (clipped != null) emit(clipped)", src)
+        self.assertIn("if (clipped != null) {", src)
+        self.assertIn("try { emit(clipped) } finally {", src)
+        self.assertEqual(src.count("emit(clipped)"), 1)
+        self.assertLess(src.index("if (clipped != null) {"), src.index("emit(clipped)"))
+        self.assertIn("decoderStarted - emitWaitNs", src)
         self.assertNotIn("emit(frame)", src)
         self.assertIn("frame.ptsUs >= endExclusiveUs", src)
-        self.assertLess(src.index("codec.releaseOutputBuffer(outIdx, false)"), src.index("} finally {"))
+        self.assertLess(src.index("codec.releaseOutputBuffer(outIdx, false)"), src.index("} finally {\n            try { codec?.stop()"))
         self.assertIn("extractor.release()", src)
 
     def test_clipping_keeps_interleaved_channels_and_full_frames(self):

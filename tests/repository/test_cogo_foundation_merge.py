@@ -60,6 +60,15 @@ class CoGoFoundationContract(unittest.TestCase):
                 continue
             if rel == 'app/src/main/java/com/transvibe/app/media/MediaCodecAudioDecoder.kt':
                 source = target.read_text(encoding='utf-8')
+                # Field diagnostics: reverse only the exact reviewed additions before historical SHA verification.
+                field_changes = [
+                    ("        endExclusiveUs: Long?,\n        onDecodeMillis: ((Long) -> Unit)? = null\n    ): Flow<DecodedAudioFrame> = flow {\n        require(startFromUs >= 0L && (endExclusiveUs == null || endExclusiveUs > startFromUs))\n        val decoderStarted = System.nanoTime()\n        var emitWaitNs = 0L\n", "        endExclusiveUs: Long?\n    ): Flow<DecodedAudioFrame> = flow {\n        require(startFromUs >= 0L && (endExclusiveUs == null || endExclusiveUs > startFromUs))\n"),
+                    ("                            if (clipped != null) {\n                                val emitStarted = System.nanoTime()\n                                try { emit(clipped) } finally {\n                                    emitWaitNs += (System.nanoTime() - emitStarted).coerceAtLeast(0L)\n                                }\n                            }\n", "                            if (clipped != null) emit(clipped)\n"),
+                    ("            try { extractor.release() } finally {\n                onDecodeMillis?.invoke(((System.nanoTime() - decoderStarted - emitWaitNs).coerceAtLeast(0L)) / 1_000_000L)\n            }\n", "            extractor.release()\n"),
+                ]
+                for new, old in field_changes:
+                    self.assertEqual(source.count(new), 1, rel)
+                    source = source.replace(new, old, 1)
                 changes = [("    ): Flow<DecodedAudioFrame> = streamDecodedRange(uri, trackIndex, startFromUs, null)\n\n    /** Range decoding is separate from the existing sequential AudioDecoder API.\n     * Seeking is codec preroll only; only clipped PCM reaches the caller. */\n    fun streamDecodedRange(\n        uri: Uri,\n        trackIndex: Int,\n        startFromUs: Long,\n        endExclusiveUs: Long?\n    ): Flow<DecodedAudioFrame> = flow {\n        require(startFromUs >= 0L && (endExclusiveUs == null || endExclusiveUs > startFromUs))\n        val extractor = MediaExtractor()", "    ): Flow<DecodedAudioFrame> = flow {\n        val extractor = MediaExtractor()"),
                            ('MediaExtractor.SEEK_TO_PREVIOUS_SYNC', 'MediaExtractor.SEEK_TO_CLOSEST_SYNC'),
                            ("                            val frame = DecodedAudioFrame(\n                                ptsUs = bufferInfo.presentationTimeUs.coerceAtLeast(0L),\n                                sampleRateHz = sampleRate,\n                                channelCount = channelCount,\n                                pcm16 = shorts\n                            )\n                            val clipped = PcmRangeClipper.clip(frame, startFromUs, endExclusiveUs)\n                            if (clipped != null) emit(clipped)\n                            // A decoded buffer starting at the exclusive end is outside the\n                            // requested range. Still release it before closing the decoder.\n                            if (endExclusiveUs != null && frame.ptsUs >= endExclusiveUs) {\n                                outputDone = true\n                            }", "                            emit(\n                                DecodedAudioFrame(\n                                    ptsUs = bufferInfo.presentationTimeUs.coerceAtLeast(0L),\n                                    sampleRateHz = sampleRate,\n                                    channelCount = channelCount,\n                                    pcm16 = shorts\n                                )\n                            )")]
@@ -232,6 +241,13 @@ class CoGoFoundationContract(unittest.TestCase):
                 # Only the unsafe Arabic transcript shortcut was removed. All
                 # other policy logic must remain identical to the Phase00 baseline.
                 current = target.read_text(encoding='utf-8')
+                # Field diagnostics: reverse only the exact reviewed additions before historical SHA verification.
+                field_changes = [
+                    ("    // A single-language recognizer labels its output with its fixed language;\n    // it does not detect the actual spoken language. Require an explicit choice\n    // for new Moonshine jobs, while keeping legacy recovery compatible.\n    fun resolveNewJobLanguageCompatibility(model: ModelDefinition, requestedSourceLang: String, targetLang: String): Result<Unit> {\n        if ((model.engineType == EngineType.SHERPA_MOONSHINE_AR || model.engineType == EngineType.SHERPA_MOONSHINE_EN) &&\n            requestedSourceLang == \"auto\") {\n            return Result.failure(IllegalArgumentException(\"MOONSHINE_SOURCE_REQUIRED: Select the actual spoken language before using Moonshine.\"))\n        }\n        return resolveLanguageCompatibility(model, requestedSourceLang, targetLang)\n    }\n\n", ""),
+                ]
+                for new, old in field_changes:
+                    self.assertEqual(current.count(new), 1, rel)
+                    current = current.replace(new, old, 1)
                 restored = current.replace(
                     '        // Arabic transcript-only is valid only when the selected engine\n'
                     '        // actually supports Arabic input; do not bypass the allowlist.\n',
@@ -274,6 +290,14 @@ class CoGoFoundationContract(unittest.TestCase):
                 # benchmark freeze state flow. Removing the exact insertion
                 # must reproduce the original source hash byte for byte.
                 content = target.read_text(encoding='utf-8')
+                # Field diagnostics: reverse only the exact reviewed additions before historical SHA verification.
+                field_changes = [
+                    ("import com.transvibe.app.domain.RoutingPolicy\n", ""),
+                    ("        if (resumeJobId == null) {\n            val language = RoutingPolicy.resolveNewJobLanguageCompatibility(_selectedModel.value, sourceLang, targetLang)\n            if (language.isFailure) {\n                _recoveryError.value = language.exceptionOrNull()?.message\n                return false\n            }\n        }\n", ""),
+                ]
+                for new, old in field_changes:
+                    self.assertEqual(content.count(new), 1, rel)
+                    content = content.replace(new, old, 1)
                 addition = (
                     '    // Freeze decisions are persisted in Room and observed by the benchmark UI.\n'
                     '    private val _freezeRecords = MutableStateFlow<Map<String, FreezeRecordEntity>>(emptyMap())\n'

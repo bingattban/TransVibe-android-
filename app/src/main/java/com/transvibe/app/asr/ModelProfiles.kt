@@ -98,7 +98,7 @@ object ModelProfiles {
 
     val MOONSHINE_BASE_AR = ModelProfile(
         modelId = ModelCatalog.MOONSHINE_BASE_AR_ID,
-        profileVersion = 2,
+        profileVersion = 3,
         minThreads = 2,
         maxThreads = 4,
         defaultThreads = 2,

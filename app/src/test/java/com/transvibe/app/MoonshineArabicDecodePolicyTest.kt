@@ -19,6 +19,17 @@ class MoonshineArabicDecodePolicyTest {
         assertEquals(listOf(128_000, 240_000), parts.map { it.endSample })
     }
 
+    @Test fun nearEightSecondInputDoesNotCreateTenMillisecondTail() = runBlocking {
+        val sizes = mutableListOf<Int>()
+        val parts = MoonshineArabicDecodePolicy.decode(FloatArray(128_160) { 0.1f }, 16000) {
+            sizes.add(it.size)
+            "نص"
+        }
+        assertEquals(listOf(64_080, 64_080), sizes)
+        assertEquals(listOf(0, 64_080), parts.map { it.firstSample })
+        assertEquals(listOf(64_080, 128_160), parts.map { it.endSample })
+    }
+
     @Test fun blankWindowRetriesExactlyTwoHalves() = runBlocking {
         val sizes = mutableListOf<Int>()
         var retries = 0
@@ -80,7 +91,7 @@ class MoonshineArabicDecodePolicyTest {
     }
 
     @Test fun arabicProfileVersionAndLimitAreIsolated() {
-        assertEquals(2, ModelProfiles.MOONSHINE_BASE_AR.profileVersion)
+        assertEquals(3, ModelProfiles.MOONSHINE_BASE_AR.profileVersion)
         assertEquals(8000L, ModelProfiles.MOONSHINE_BASE_AR.maxChunkDurationMs)
         assertEquals(15000L, ModelProfiles.MOONSHINE_TINY_EN.maxChunkDurationMs)
         assertEquals(1, ModelProfiles.WHISPER_TINY.profileVersion)

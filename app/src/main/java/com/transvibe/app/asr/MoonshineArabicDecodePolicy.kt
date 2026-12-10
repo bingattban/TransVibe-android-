@@ -54,7 +54,12 @@ internal object MoonshineArabicDecodePolicy {
         val maxSamples = (MAX_CHUNK_MS * SAMPLE_RATE / 1000L).toInt()
         var first = 0
         while (first < samples.size) {
-            val end = minOf(samples.size, first + maxSamples)
+            val remaining = samples.size - first
+            // Avoid a tiny audible tail (e.g. 8.01s -> 8s + 10ms).
+            // Balance only when the last window would be under the retry minimum.
+            // Keep every sample and the original time bounds.
+            val end = if (remaining > maxSamples && remaining - maxSamples < MIN_RETRY_SAMPLES)
+                first + remaining / 2 else minOf(samples.size, first + maxSamples)
             decodePart(first, end, true)
             first = end
         }

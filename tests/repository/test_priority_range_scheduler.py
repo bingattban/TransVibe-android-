@@ -10,7 +10,13 @@ class PriorityRangeSchedulerContracts(unittest.TestCase):
         self.assertIn("PriorityRangeScheduler.previewPriority(", src)
         self.assertIn("rangePlanOnly=true", src)
         self.assertIn("decoder.streamDecodedPcm(mediaUri, trackIndex, resumeFromUs)", src)
-        self.assertNotIn("decoder.streamDecodedRange(", src)
+        # The sequential producer may attach timing to the shared decoder only
+        # with an unbounded end; scheduling must not launch a separate decode.
+        self.assertEqual(src.count("decoder.streamDecodedRange("), 1)
+        self.assertIn("decoder.streamDecodedRange(mediaUri, trackIndex, resumeFromUs, null) { ms ->", src)
+        producer = src[src.index("val producer = launch"):src.index("val consumer = launch")]
+        self.assertLess(producer.index("decoder.streamDecodedRange("), producer.index("PriorityRangeScheduler.previewPriority("))
+        self.assertIn("telemetry.recordElapsed(PerformanceStage.DECODE, ms)", producer)
         self.assertNotIn("saveLiveCoverage(jobId, candidate", src)
         self.assertNotIn("commitAsrSegment(candidate", src)
 

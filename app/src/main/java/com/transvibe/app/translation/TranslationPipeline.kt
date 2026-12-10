@@ -23,7 +23,7 @@ data class StagedTranslationOutcome(
  * Executes explicit 1-stage (en -> ar) or 2-stage (src -> en -> ar) translation.
  * Preserves Stage 1 English intermediate text if Stage 2 fails so retries do not repeat Stage 1 or ASR.
  */
-class TranslationPipeline(private val engine: TranslationEngine) {
+class TranslationPipeline(private val engine: TranslationEngine, private val clockNs: () -> Long = System::nanoTime) {
     // Never download language packs silently while video processing is active.
     // Cache readiness for one sequential translation pipeline/job.
     private val readyPairs = mutableSetOf<Pair<String, String>>()
@@ -34,17 +34,34 @@ class TranslationPipeline(private val engine: TranslationEngine) {
     var engineCalls: Int = 0
         private set
 
+    private var packCheckNs = 0L
+    private var stage1Ns = 0L
+    private var stage2Ns = 0L
+    private var packChecks = 0
+    private var stage1Calls = 0
+    private var stage2Calls = 0
+
+    // Cumulative per pipeline, including failed/cancelled work. No text or IDs.
+    internal fun timingFields(): String =
+        "packChecks=$packChecks packCheckMs=${packCheckNs / 1_000_000L}" +
+            " stage1Calls=$stage1Calls stage1EngineMs=${stage1Ns / 1_000_000L}" +
+            " stage2Calls=$stage2Calls stage2EngineMs=${stage2Ns / 1_000_000L}"
+
     private suspend fun boundedTranslate(
         segmentId: String, text: String, source: String, target: String
     ): Result<TranslationResult> {
         val pair = source to target
         if (pair !in readyPairs) {
+            val packStarted = clockNs()
+            packChecks++
             val ready = try {
                 withTimeoutOrNull(10_000L) { engine.isPackInstalled(source, target) }
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
             } catch (t: Throwable) {
                 return Result.failure(IllegalStateException("TRANSLATION_PACK_CHECK_FAILED: ${t.message}", t))
+            } finally {
+                packCheckNs += (clockNs() - packStarted).coerceAtLeast(0L)
             }
             if (ready == null) {
                 return Result.failure(IllegalStateException("TRANSLATION_PACK_CHECK_TIMEOUT: $source->$target"))
@@ -66,6 +83,8 @@ class TranslationPipeline(private val engine: TranslationEngine) {
             }
         }
         engineCalls++
+        val engineStarted = clockNs()
+        if (target == "en") stage1Calls++ else stage2Calls++
         return try {
             val result = withTimeoutOrNull(60_000L) { engine.translate(segmentId, text, source, target) }
                 ?: Result.failure(IllegalStateException("TRANSLATION_TIMEOUT: $source->$target after 60 seconds"))
@@ -88,6 +107,9 @@ class TranslationPipeline(private val engine: TranslationEngine) {
             throw ce
         } catch (t: Throwable) {
             Result.failure(IllegalStateException("TRANSLATION_ENGINE_FAILURE: $source->$target: ${t.message}", t))
+        } finally {
+            val elapsed = (clockNs() - engineStarted).coerceAtLeast(0L)
+            if (target == "en") stage1Ns += elapsed else stage2Ns += elapsed
         }
     }
 

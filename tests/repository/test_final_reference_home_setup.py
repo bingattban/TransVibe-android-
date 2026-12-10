@@ -24,8 +24,8 @@ class FinalReferenceHomeSetup(unittest.TestCase):
                       'PathEffect.dashPathEffect(floatArrayOf(14f, 10f))',
                       'media.audioTracks.size == 1', 'media.audioTracks.size > 1',
                       'media.audioTracks.isEmpty()', 'viewModel.selectAudioTrack(track.trackIndex)',
-                      'enabled = mediaReady && selectedReady',
-                      'mediaReady && selectedReady && viewModel.startProcessing(app, sourceLang, targetLang)'):
+                      'enabled = mediaReady && selectedReady && languageReady',
+                      'mediaReady && selectedReady && languageReady && viewModel.startProcessing(app, sourceLang, targetLang)'):
             self.assertIn(token, setup)
 
 if __name__ == "__main__":

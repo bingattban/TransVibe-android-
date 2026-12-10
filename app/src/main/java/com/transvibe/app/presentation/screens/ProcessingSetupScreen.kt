@@ -63,6 +63,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.transvibe.app.domain.ModelStatus
+import com.transvibe.app.domain.RoutingPolicy
+import com.transvibe.app.domain.EngineType
 import com.transvibe.app.models.ModelCatalog
 import com.transvibe.app.presentation.TransVibeViewModel
 import com.transvibe.app.presentation.components.DropdownChoice
@@ -103,6 +105,8 @@ fun ProcessingSetupScreen(
     }
     val scheme = MaterialTheme.colorScheme
     val selectedReady = records[selectedModel.modelId]?.status == ModelStatus.READY
+    val isMoonshine = selectedModel.engineType == EngineType.SHERPA_MOONSHINE_AR || selectedModel.engineType == EngineType.SHERPA_MOONSHINE_EN
+    val languageReady = RoutingPolicy.resolveNewJobLanguageCompatibility(selectedModel, sourceLang, targetLang).isSuccess
     val mediaReady = inspected?.let { media ->
         (requestedMediaUri == null || requestedMediaUri == media.uriString) &&
             media.audioTracks.any { it.trackIndex == selectedTrack }
@@ -419,6 +423,24 @@ fun ProcessingSetupScreen(
                         }
                     )
 
+                    if (isMoonshine) {
+                        Text(
+                            text = if (isArabic)
+                                "Moonshine نموذج أحادي اللغة سريع، ودقته قيد التقييم. حدد لغة الكلام المطابقة يدوياً؛ راجع النص الأصلي قبل اعتماد الترجمة."
+                            else "Moonshine is a fast single-language model with quality still under review. Select the matching spoken language manually and verify the transcript before accepting translation.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LocalStatusColors.current.warning
+                        )
+                    }
+                    if (!languageReady) {
+                        Text(
+                            text = if (isArabic) "اختر لغة مصدر يدعمها النموذج، أو اختر نموذجاً متعدد اللغات للكشف التلقائي."
+                                else "Select a supported spoken language, or use a multilingual model for automatic detection.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.error
+                        )
+                    }
+
                     if (selectedModel.highMemoryPolicy) {
                         Text(
                             text = if (isArabic)
@@ -461,9 +483,9 @@ fun ProcessingSetupScreen(
         item {
             PrimaryActionButton(
                 text = if (isArabic) "بدء المعالجة" else "Start Processing",
-                enabled = mediaReady && selectedReady,
+                enabled = mediaReady && selectedReady && languageReady,
                 onClick = {
-                    if (mediaReady && selectedReady && viewModel.startProcessing(app, sourceLang, targetLang)) {
+                    if (mediaReady && selectedReady && languageReady && viewModel.startProcessing(app, sourceLang, targetLang)) {
                         onStartProcessing()
                     }
                 },

@@ -1,6 +1,8 @@
 package com.transvibe.app.processing
 
 import android.net.Uri
+import com.transvibe.app.diagnostics.ProcessingPerformance
+import com.transvibe.app.diagnostics.PerformanceStage
 import com.transvibe.app.domain.DecodedAudioFrame
 import com.transvibe.app.media.AudioResampler
 import com.transvibe.app.media.MediaCodecAudioDecoder
@@ -25,13 +27,19 @@ internal object VerifiedRangePcmReader {
     private const val MAX_INPUT_SHORTS_PER_FRAME = 262_144
 
     suspend fun read(decoder: MediaCodecAudioDecoder, uri: Uri, trackIndex: Int,
-                     range: MediaTimeRange): VerifiedRangePcm =
-        readFrames(range, decoder.streamDecodedRange(uri, trackIndex, range.startUs, range.endUs))
+                     range: MediaTimeRange, telemetry: ProcessingPerformance? = null): VerifiedRangePcm {
+        val frames = if (telemetry == null) decoder.streamDecodedRange(uri, trackIndex, range.startUs, range.endUs)
+        else decoder.streamDecodedRange(uri, trackIndex, range.startUs, range.endUs) { ms ->
+            telemetry.recordElapsed(PerformanceStage.RANGE_DECODE, ms)
+        }
+        return readFrames(range, frames, telemetry)
+    }
 
     // Keep the source sample clock separate from the resampled 16k clock.
     // Tolerate one source sample of boundary rounding plus 2 microseconds;
     // larger gaps, overlaps, format switches and incomplete EOF are rejected.
-    suspend fun readFrames(range: MediaTimeRange, frames: Flow<DecodedAudioFrame>): VerifiedRangePcm =
+    suspend fun readFrames(range: MediaTimeRange, frames: Flow<DecodedAudioFrame>,
+                           telemetry: ProcessingPerformance? = null): VerifiedRangePcm =
         withContext(Dispatchers.Default) {
             val durationUs = range.endUs - range.startUs
             require(durationUs <= PriorityRangeScheduler.MAX_RANGE_US)
@@ -84,7 +92,10 @@ internal object VerifiedRangePcmReader {
                 require(Timebase.samplesToMicros(sourceFrames, rate.toLong()) <= durationUs + toleranceUs) {
                     "RANGE_PCM_EXCESS_SAMPLES"
                 }
-                val mono = resampler.resampleToMono16kFloat(frame.pcm16, rate, channels)
+                val mono = if (telemetry == null) resampler.resampleToMono16kFloat(frame.pcm16, rate, channels)
+                    else telemetry.measure(PerformanceStage.RANGE_RESAMPLE) {
+                        resampler.resampleToMono16kFloat(frame.pcm16, rate, channels)
+                    }
                 require(mono.size <= pcm.size - used && mono.all { it.isFinite() }) {
                     "RANGE_PCM_BUDGET"
                 }
