@@ -324,7 +324,12 @@ class ProcessingOrchestrator(
                     var chunkIdx = firstSourceIndex
                     var lastPriorityPlan: RangeWork? = null
 
-                    decoder.streamDecodedPcm(mediaUri, trackIndex, resumeFromUs).collect { frame ->
+                    val frames = if (decoder is MediaCodecAudioDecoder) {
+                        decoder.streamDecodedRange(mediaUri, trackIndex, resumeFromUs, null) { ms ->
+                            telemetry.recordElapsed(PerformanceStage.DECODE, ms)
+                        }
+                    } else decoder.streamDecodedPcm(mediaUri, trackIndex, resumeFromUs)
+                    frames.collect { frame ->
                         if (frame.pcm16.isNotEmpty()) decodedFrames.incrementAndGet()
                         val resampled = telemetry.measure(PerformanceStage.RESAMPLE) {
                             resampler.resampleToMono16kFloat(
@@ -936,7 +941,8 @@ class ProcessingOrchestrator(
             RuntimeDiagnostics.record(RuntimeEvent.TRANSLATION_SUMMARY,
                 "job=${RuntimeDiagnostics.job(session.jobId)} phase=${session.phase} engineCalls=${session.pipeline.engineCalls}" +
                     " cacheHits=${session.pipeline.cacheHits} sessionWallMs=${android.os.SystemClock.elapsedRealtime() - session.startedMs}" +
-                    " batchMs=${session.batchMs} translationPersistMs=${session.persistMs} " + session.pipeline.timingFields())
+                    " batchMs=${if (session.phase == "progressive") session.batchMs.toString() else "NA"}" +
+                    " translationPersistMs=${if (session.phase == "progressive") session.persistMs.toString() else "NA"} " + session.pipeline.timingFields())
         }
     }
 
