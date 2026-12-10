@@ -1,6 +1,8 @@
 package com.transvibe.app
 
 import android.app.Application
+import com.transvibe.app.diagnostics.RuntimeDiagnostics
+import com.transvibe.app.diagnostics.RuntimeEvent
 import com.transvibe.app.asr.AsrRouter
 import com.transvibe.app.media.AudioResampler
 import com.transvibe.app.media.MediaCodecAudioDecoder
@@ -57,6 +59,8 @@ class TransVibeApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        RuntimeDiagnostics.initialize(this)
+        RuntimeDiagnostics.record(RuntimeEvent.APP_START)
         container = AppContainer(this)
         // E06: Check & auto-download core EN + AR ML Kit packs without blocking startup or ASR models
         container.translationPackManager.ensureCoreEnArOnFirstLaunch()

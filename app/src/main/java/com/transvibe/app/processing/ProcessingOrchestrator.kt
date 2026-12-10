@@ -7,6 +7,8 @@ import com.transvibe.app.asr.ModelProfiles
 import com.transvibe.app.diagnostics.ProcessingPerformance
 import com.transvibe.app.diagnostics.PerformanceStage
 import com.transvibe.app.diagnostics.PerformanceOutcome
+import com.transvibe.app.diagnostics.RuntimeDiagnostics
+import com.transvibe.app.diagnostics.RuntimeEvent
 import com.transvibe.app.domain.AudioDecoder
 import com.transvibe.app.domain.AudioSegment
 import com.transvibe.app.domain.CacheInvalidationPolicy
@@ -139,6 +141,9 @@ class ProcessingOrchestrator(
             " cores=" + device.availableProcessors + " threads=" + resourcePlan.threads +
             " availableRamMb=" + device.availableRamMb + " thermal=" + device.thermalStatus +
             " queueCapacity=" + resourcePlan.queueCapacity)
+        RuntimeDiagnostics.record(RuntimeEvent.RESOURCES,
+            "job=${RuntimeDiagnostics.job(jobId)} model=${model.modelId} cores=${device.availableProcessors} threads=${resourcePlan.threads}" +
+                " availableRamMb=${device.availableRamMb ?: "NA"} thermal=${device.thermalStatus ?: "NA"} queueCapacity=${resourcePlan.queueCapacity}")
         val asrEngine = asrRouter.createEngineFor(model)
         modelLifecycle.acquireLease(model.modelId)
 
@@ -454,6 +459,10 @@ class ProcessingOrchestrator(
                                     "rmsDbfs=${levels.rmsDbfs} peak=${levels.peak} " +
                                     "finite=${levels.valid} sourceLang=$sourceLang"
                             )
+                            RuntimeDiagnostics.record(RuntimeEvent.ASR_INPUT,
+                                "job=${RuntimeDiagnostics.job(jobId)} segment=${seg.index} samples=${levels.samples}" +
+                                    " rmsDbfs=${if (levels.rmsDbfs.isFinite()) levels.rmsDbfs else "NA"} peak=${levels.peak}" +
+                                    " finite=${levels.valid} source=${RuntimeDiagnostics.language(sourceLang)}", detailedOnly = true)
                             check(levels.valid) { "ASR_INVALID_PCM: decoded audio contains non-finite samples" }
                             val cooling = thermalPacer.nextDelayMillis(resourceSnapshot().copy(thermalStatus = thermalStatus()))
                             if (cooling > 0L) delay(cooling)
@@ -468,6 +477,10 @@ class ProcessingOrchestrator(
                             recognizedSegments.addAndGet(recognized.size)
                             // Only counts and timings in Android logs: never private transcript text.
                             Log.i("TransVibeASR", "candidate=${seg.index} audioMs=${seg.durationUs / 1000L} results=${recognized.size} inferenceMs=${res.inferenceDurationMs}")
+                            RuntimeDiagnostics.record(RuntimeEvent.ASR_RESULT,
+                                "job=${RuntimeDiagnostics.job(jobId)} segment=${seg.index} audioMs=${seg.durationUs / 1000L}" +
+                                    " results=${recognized.size} inferenceMs=${res.inferenceDurationMs}" +
+                                    " detected=${RuntimeDiagnostics.language(res.detectedLanguage)}", detailedOnly = true)
                             val entities = recognized.mapIndexed { order, ts ->
                                 TranscriptSegmentEntity(
                                     segmentId = "${jobId}_${seg.index}_$order",
@@ -581,6 +594,10 @@ class ProcessingOrchestrator(
             )
             Log.i("TransVibeVAD", admissionStats.summary())
             Log.i("TransVibeASR", "job=${jobId.take(8)} decodedFrames=${decodedFrames.get()} candidates=${candidateSegments.get()} fallbackWindows=${vadFallbackWindows.get()} asrCalls=${asrCalls.get()} recognized=${recognizedSegments.get()} saved=$savedTextSegments result=$absenceCode")
+            RuntimeDiagnostics.record(RuntimeEvent.ASR_SUMMARY,
+                "job=${RuntimeDiagnostics.job(jobId)} decodedFrames=${decodedFrames.get()} candidates=${candidateSegments.get()}" +
+                    " asrCalls=${asrCalls.get()} recognized=${recognizedSegments.get()} saved=$savedTextSegments result=$absenceCode")
+            RuntimeDiagnostics.record(RuntimeEvent.VAD_SUMMARY, admissionStats.summary())
             if (absenceCode != "TRANSCRIPT_AVAILABLE") {
                 val message = when (absenceCode) {
                     "AUDIO_NO_PCM" -> "AUDIO_NO_PCM: Audio decoder returned no PCM frames"
@@ -689,6 +706,9 @@ class ProcessingOrchestrator(
                 telemetry.sample(force = true)
                 Log.i("TransVibePerf", "job=${jobId.take(8)} model=${model.modelId} threads=${resourcePlan.threads} " +
                     telemetry.summary(outcome))
+                RuntimeDiagnostics.record(RuntimeEvent.PROCESS_END,
+                    "job=${RuntimeDiagnostics.job(jobId)} model=${model.modelId} threads=${resourcePlan.threads} " +
+                        telemetry.summary(outcome))
             }
         }
     }
@@ -836,6 +856,8 @@ class ProcessingOrchestrator(
                 if (!outcome.isFullyComplete) {
                     checkpoint.flush()
                     Log.w("TransVibeTranslation", TranslationFailureDiagnostic.describe(outcome, route))
+                    RuntimeDiagnostics.record(RuntimeEvent.TRANSLATION_FAILURE,
+                        "job=${RuntimeDiagnostics.job(jobId)} " + TranslationFailureDiagnostic.describe(outcome, route))
                     return Result.failure(IllegalStateException(outcome.errorMessage ?: "Translation failed"))
                 }
                 translatedCount++
@@ -858,6 +880,10 @@ class ProcessingOrchestrator(
                     Log.i("TransVibeTranslation", "engineCalls=" + pipeline.engineCalls +
                         " cacheHits=" + pipeline.cacheHits + " persistedReused=" + reusedCount +
                         " elapsedMs=" + (android.os.SystemClock.elapsedRealtime() - translationStartedMs))
+                    RuntimeDiagnostics.record(RuntimeEvent.TRANSLATION_SUMMARY,
+                        "job=${RuntimeDiagnostics.job(jobId)} engineCalls=${pipeline.engineCalls}" +
+                            " cacheHits=${pipeline.cacheHits} persistedReused=$reusedCount" +
+                            " elapsedMs=${android.os.SystemClock.elapsedRealtime() - translationStartedMs}")
                 }
             }
         }

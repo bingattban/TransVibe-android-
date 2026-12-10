@@ -20,7 +20,11 @@ class ProcessingOperationGateContract(unittest.TestCase):
             self.assertIn(marker, source)
         self.assertLess(source.index("ownership.start(startId)"), source.index("previous?.cancel()"))
         self.assertLess(source.index("releaseWakeLock()"), source.index("wakeLock = pm.newWakeLock"))
-        self.assertNotIn("err.message", source)
+        # The diagnostic classifier returns allowlisted codes, never raw messages.
+        # Allow only the exact structured code field, not arbitrary message use.
+        safe_field = 'code=${RuntimeDiagnostics.failureCode(err.message)}'
+        self.assertEqual(source.count(safe_field), 1)
+        self.assertNotIn("err.message", source.replace(safe_field, "", 1))
 
 if __name__ == "__main__":
     unittest.main()
