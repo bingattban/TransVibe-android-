@@ -6,9 +6,10 @@ ROOT = Path(__file__).resolve().parents[2] / "app/src/main/java/com/transvibe/ap
 class TranslationPackPreflightContract(unittest.TestCase):
     def test_new_jobs_check_before_expensive_model_open(self):
         s = (ROOT / "processing/ProcessingOrchestrator.kt").read_text()
-        i = s.index("val preflight = TranslationPackPreflight.check(")
+        i = s.index("TranslationPackPreflight.check(")
+        self.assertIn("telemetry.measure(PerformanceStage.PACK_PREFLIGHT)", s[i-150:i])
         self.assertLess(i, s.index("asrEngine.open(model, installedPath, profile)"))
-        self.assertIn("if (existing == null)", s[i-100:i])
+        self.assertIn("if (existing == null)", s[i-200:i])
         self.assertIn("translationEngine::isPackInstalled", s[i:i+200])
         self.assertIn("return Result.failure(error)", s[i:s.index("asrEngine.open(model, installedPath, profile)")])
         self.assertIn("TranslationPackPreflight.FAILED_STAGE", s)
