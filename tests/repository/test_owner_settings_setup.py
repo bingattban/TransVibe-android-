@@ -19,8 +19,8 @@ class OwnerSettingsSetup(unittest.TestCase):
                       "requestedMediaUri = uri.toString()", "viewModel.inspectSelectedVideo(app, uri)",
                       "requestedMediaUri == media.uriString", "media.audioTracks.any { it.trackIndex == selectedTrack }",
                       'pickerLauncher.launch(arrayOf("video/*", "audio/*"))', "viewModel.selectAudioTrack(track.trackIndex)",
-                      "enabled = mediaReady && selectedReady",
-                      "mediaReady && selectedReady && viewModel.startProcessing(app, sourceLang, targetLang)",
+                      "enabled = mediaReady && selectedReady && languageReady",
+                      "mediaReady && selectedReady && languageReady && viewModel.startProcessing(app, sourceLang, targetLang)",
                       "viewModel.selectModel(it)", "onClick = onOpenTranslationPacks"):
             self.assertIn(token, s)
 
