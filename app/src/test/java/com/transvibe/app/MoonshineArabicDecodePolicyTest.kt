@@ -19,6 +19,17 @@ class MoonshineArabicDecodePolicyTest {
         assertEquals(listOf(128_000, 240_000), parts.map { it.endSample })
     }
 
+    @Test fun nearEightSecondInputDoesNotCreateTenMillisecondTail() = runBlocking {
+        val sizes = mutableListOf<Int>()
+        val parts = MoonshineArabicDecodePolicy.decode(FloatArray(128_160) { 0.1f }, 16000) {
+            sizes.add(it.size)
+            "نص"
+        }
+        assertEquals(listOf(64_080, 64_080), sizes)
+        assertEquals(listOf(0, 64_080), parts.map { it.firstSample })
+        assertEquals(listOf(64_080, 128_160), parts.map { it.endSample })
+    }
+
     @Test fun blankWindowRetriesExactlyTwoHalves() = runBlocking {
         val sizes = mutableListOf<Int>()
         var retries = 0
