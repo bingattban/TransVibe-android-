@@ -262,6 +262,15 @@ fun SettingsScreen(
             }
         }
 
+        item {
+            SettingsCard(
+                title = if (isArabic) "سجل التشغيل والتشخيص" else "Runtime logs & diagnostics",
+                icon = Icons.Rounded.BugReport
+            ) {
+                RuntimeDiagnosticsControls(isArabic)
+            }
+        }
+
         // About
         item {
             SettingsSectionLabel(if (isArabic) "حول التطبيق" else "About")

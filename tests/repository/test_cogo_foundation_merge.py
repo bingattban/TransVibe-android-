@@ -167,6 +167,11 @@ class CoGoFoundationContract(unittest.TestCase):
                 # Stage 08: verify only the injected resource-monitor wiring changed.
                 source = target.read_text(encoding='utf-8')
                 self.assertIn('resourceSnapshot = { ProcessingResourceMonitor(app, thermalMonitor).snapshot() }', source)
+                self.assertIn('RuntimeDiagnostics.initialize(this)', source)
+                source = source.replace('import com.transvibe.app.diagnostics.RuntimeDiagnostics\n', '', 1)
+                source = source.replace('import com.transvibe.app.diagnostics.RuntimeEvent\n', '', 1)
+                source = source.replace('        RuntimeDiagnostics.initialize(this)\n', '', 1)
+                source = source.replace('        RuntimeDiagnostics.record(RuntimeEvent.APP_START)\n', '', 1)
                 source = source.replace('import com.transvibe.app.platform.ProcessingResourceMonitor\n', '', 1)
                 source = source.replace(
                     '            transcriptDao = database.transcriptDao(),\n'

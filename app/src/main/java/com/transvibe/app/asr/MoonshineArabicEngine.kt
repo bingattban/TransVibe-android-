@@ -9,6 +9,8 @@ import com.transvibe.app.domain.TranscriptSegment
 import com.transvibe.app.nativebridge.SherpaNativeBridge
 import com.transvibe.app.media.Timebase
 import android.util.Log
+import com.transvibe.app.diagnostics.RuntimeDiagnostics
+import com.transvibe.app.diagnostics.RuntimeEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -57,6 +59,7 @@ class MoonshineArabicEngine : AsrEngine {
                 segment.pcmSamples, segment.sampleRateHz,
                 onRetry = { samples ->
                     Log.w("TransVibeASR", "ASR_MOONSHINE_AR_RETRY: samples=$samples")
+                    RuntimeDiagnostics.record(RuntimeEvent.MOONSHINE_RETRY, "samples=$samples")
                 }
             ) { samples ->
                 recognizer.transcribe(samples, segment.sampleRateHz).getOrThrow().text
@@ -90,6 +93,9 @@ class MoonshineArabicEngine : AsrEngine {
             // Do not log the raw native exception or transcript.
             Log.w("TransVibeASR", if (e.message?.startsWith("ASR_MOONSHINE_AR_EMPTY_RESULT:") == true)
                 "ASR_MOONSHINE_AR_EMPTY_RESULT" else "ASR_MOONSHINE_AR_DECODE_FAILED")
+            RuntimeDiagnostics.record(RuntimeEvent.MOONSHINE_FAILURE,
+                "code=" + if (e.message?.startsWith("ASR_MOONSHINE_AR_EMPTY_RESULT:") == true)
+                    "ASR_MOONSHINE_AR_EMPTY_RESULT" else "ASR_MOONSHINE_AR_DECODE_FAILED")
             Result.failure(e)
         }
     }

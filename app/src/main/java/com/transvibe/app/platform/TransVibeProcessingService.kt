@@ -17,6 +17,8 @@ import com.transvibe.app.MainActivity
 import com.transvibe.app.R
 import com.transvibe.app.TransVibeApplication
 import com.transvibe.app.models.ModelCatalog
+import com.transvibe.app.diagnostics.RuntimeDiagnostics
+import com.transvibe.app.diagnostics.RuntimeEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -94,6 +96,9 @@ class TransVibeProcessingService : Service() {
             try {
                 previous?.join()
                 withContext(Dispatchers.Default) {
+                    RuntimeDiagnostics.record(RuntimeEvent.PROCESS_START,
+                        "job=${RuntimeDiagnostics.job(jobId)} model=${model.modelId} source=${RuntimeDiagnostics.language(sourceLang)}" +
+                            " target=${RuntimeDiagnostics.language(targetLang)}")
                     app.container.orchestrator.runJob(
                     mediaUri = Uri.parse(mediaUriStr),
                     mediaTitle = mediaTitle,
@@ -105,6 +110,9 @@ class TransVibeProcessingService : Service() {
                 ).onFailure { err ->
                         // Error messages may contain user paths or text. Log the class only.
                         Log.e("TransVibeProcessing", "Job ${jobId.take(8)} failed: ${err.javaClass.simpleName}")
+                        RuntimeDiagnostics.record(RuntimeEvent.PROCESS_FAILURE,
+                            "job=${RuntimeDiagnostics.job(jobId)} type=${err.javaClass.simpleName.ifBlank { "Unknown" }}" +
+                                " code=${RuntimeDiagnostics.failureCode(err.message)}")
                     }
                 }
             } catch (_: CancellationException) {
