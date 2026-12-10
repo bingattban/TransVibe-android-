@@ -585,9 +585,9 @@ class ProcessingOrchestrator(
                     val executor = VerifiedRangeExecutor.withDao(asrEngine, vadEngine, rangeSession.pipeline,
                         { language -> if (rangeSession.leasedPacks.add(language)) {
                             translationPackManager.acquirePackLease(language)
-                        } }, { System.currentTimeMillis() }, transcriptDao)
+                        } }, { System.currentTimeMillis() }, transcriptDao, telemetry)
                     val loop = VerifiedRangeWorkLoop.withExecutor(handoff.job, profile, mediaUri,
-                        rangeDecoder, executor, transcriptDao)
+                        rangeDecoder, executor, transcriptDao, telemetry)
                     val full = telemetry.measure(PerformanceStage.VERIFIED_RANGES) {
                         withContext(Dispatchers.Default) {
                         loop.run(handoff.job, { playbackDemand.get() }, handoff) { work, coverage ->
