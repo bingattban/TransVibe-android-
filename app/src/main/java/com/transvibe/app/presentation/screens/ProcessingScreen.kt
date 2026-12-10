@@ -356,7 +356,8 @@ private fun PipelineTimelineCard(progress: ProcessingProgress?, isArabic: Boolea
             progress.warningMessage?.contains("AUDIO_NO_PCM") == true -> 1
             progress.warningMessage?.contains("VAD_NO_SPEECH") == true ||
                 progress.warningMessage?.contains("ASR_NO_TRANSCRIPT") == true ||
-                progress.warningMessage?.contains("ASR_MOONSHINE_AR_") == true -> 2
+                progress.warningMessage?.contains("ASR_MOONSHINE_AR_") == true ||
+                progress.warningMessage?.contains("ASR_MOONSHINE_EN_") == true -> 2
             else -> 0
         }
         else -> 0
@@ -514,6 +515,12 @@ private fun ProcessingErrorBanner(
         val pair = Regex("TRANSLATION_PACK_MISSING:\\s*([a-z]+->[a-z]+)")
             .find(progress.warningMessage.orEmpty())?.groupValues?.get(1).orEmpty()
         "حزمة الترجمة غير مثبتة ($pair). حمّل الحزمة المطلوبة من حزم الترجمة، ثم أعد ترجمة النص المحفوظ. إذا كانت لغة الفيديو معروفة، حددها بدل الكشف التلقائي عند بدء مهمة جديدة."
+    } else if (progress.warningMessage?.contains("ASR_MOONSHINE_EN_EMPTY_RESULT") == true) {
+        if (isArabic) "لم ينتج Moonshine English نصاً لمقطع غير صامت بعد إعادة المحاولة. حُفظ النص السابق؛ تحقق من اللغة أو ابدأ مهمة جديدة بنموذج أدق."
+        else "Moonshine English returned no text after bounded retry. Earlier text is retained; verify the language or start a new job with a more accurate model."
+    } else if (progress.warningMessage?.contains("UNSUPPORTED_LANGUAGE_ROUTE") == true) {
+        if (isArabic) "لم تُدعَم اللغة المكتشفة. حُفظ التفريغ؛ إذا كنت تعرف لغة الكلام، ابدأ مهمة جديدة وحددها يدوياً بدلاً من الكشف التلقائي."
+        else "Detected language is unsupported. The transcript is retained; start a new job with an explicit spoken language if known."
     } else if (progress.warningMessage?.contains("ASR_MOONSHINE_AR_EMPTY_RESULT") == true) {
         if (isArabic) "لم يُرجع Moonshine Arabic نصاً لأحد المقاطع غير الصامتة حتى بعد المعالجة المحدودة. لم يتم اعتماد المهمة كمكتملة. تحقق من أن لغة الصوت عربية وجرّب مجدداً."
         else "Moonshine Arabic returned no text for a non-silent window after bounded decoding. The job is not complete; verify Arabic speech and retry."

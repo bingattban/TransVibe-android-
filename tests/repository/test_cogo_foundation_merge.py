@@ -271,6 +271,15 @@ class CoGoFoundationContract(unittest.TestCase):
             if rel == 'app/src/main/java/com/transvibe/app/asr/WhisperEngine.kt':
                 # Reverse only the exact timestamp bounds change; protect all other engine logic.
                 source = target.read_text(encoding='utf-8')
+                # Reverse only the exact reviewed Tiny retry additions before the original SHA check.
+                recovery_changes = [
+                    ("import com.transvibe.app.models.ModelCatalog\nimport com.transvibe.app.diagnostics.RuntimeDiagnostics\nimport com.transvibe.app.diagnostics.RuntimeEvent\n", ""),
+                    ("            val initialSegments = WhisperNativeBridge.nativeTranscribe(\n", "            val rawSegments = WhisperNativeBridge.nativeTranscribe(\n"),
+                    ("            val rawSegments = if (model.modelId == ModelCatalog.WHISPER_TINY_ID) {\n                WhisperAutoLanguageRecovery.recover(segment.pcmSamples, segment.sampleRateHz,\n                    languageHint, model.supportedLanguages, initialSegments,\n                    onRetry = { accepted ->\n                        RuntimeDiagnostics.record(RuntimeEvent.ASR_LANGUAGE_RETRY,\n                            \"model=${model.modelId} segment=${segment.index} accepted=$accepted\")\n                    }) { samples ->\n                    WhisperNativeBridge.nativeTranscribe(handle, samples, samples.size,\n                        \"auto\", profile.defaultThreads, profile.greedyOnly, profile.beamSize)\n                }\n            } else initialSegments\n", ""),
+                ]
+                for new, old in recovery_changes:
+                    self.assertEqual(source.count(new), 1, rel)
+                    source = source.replace(new, old, 1)
                 changes = [("            val mapped = rawSegments.mapIndexedNotNull { idx, seg ->\n                val bounds = WhisperTimestampBounds.clip(segment.startUs, segment.endUs, seg.startMs, seg.endMs)\n                    ?: return@mapIndexedNotNull null\n                TranscriptSegment(", "            val mapped = rawSegments.mapIndexed { idx, seg ->\n                val absStartUs = segment.startUs + (seg.startMs * 1000L)\n                val absEndUs = (segment.startUs + (seg.endMs * 1000L)).coerceAtMost(segment.endUs)\n                TranscriptSegment("),
                            ("                    startUs = bounds.first,\n                    endUs = bounds.second,", "                    startUs = absStartUs,\n                    endUs = absEndUs.coerceAtLeast(absStartUs + 1000L),")]
                 for new, old in changes:
