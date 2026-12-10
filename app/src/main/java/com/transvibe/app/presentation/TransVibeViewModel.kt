@@ -20,6 +20,7 @@ import com.transvibe.app.domain.MediaInspectionResult
 import com.transvibe.app.domain.ModelDefinition
 import com.transvibe.app.domain.ModelStatus
 import com.transvibe.app.domain.ProcessingProgress
+import com.transvibe.app.domain.RoutingPolicy
 import com.transvibe.app.domain.SubtitleCue
 import com.transvibe.app.media.FfmpegFallbackBridge
 import com.transvibe.app.subtitles.VideoBurnInPreflight
@@ -286,6 +287,13 @@ class TransVibeViewModel(private val container: AppContainer) : ViewModel() {
         targetLang: String,
         resumeJobId: String? = null
     ): Boolean {
+        if (resumeJobId == null) {
+            val language = RoutingPolicy.resolveNewJobLanguageCompatibility(_selectedModel.value, sourceLang, targetLang)
+            if (language.isFailure) {
+                _recoveryError.value = language.exceptionOrNull()?.message
+                return false
+            }
+        }
         val preflight = DeviceMemoryPreflight.check(app, _selectedModel.value)
         if (!preflight.compatible) {
             _recoveryError.value = preflight.warningMessage
