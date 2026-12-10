@@ -12,7 +12,7 @@ object ModelProfiles {
 
     val WHISPER_TINY = ModelProfile(
         modelId = ModelCatalog.WHISPER_TINY_ID,
-        profileVersion = 1,
+        profileVersion = 2,
         minThreads = 2,
         maxThreads = 4,
         defaultThreads = 3,
@@ -116,7 +116,7 @@ object ModelProfiles {
     // Independent candidate profile; device speed/quality acceptance remains pending.
     val MOONSHINE_TINY_EN = ModelProfile(
         modelId = ModelCatalog.MOONSHINE_TINY_EN_ID,
-        profileVersion = 1,
+        profileVersion = 2,
         minThreads = 2,
         maxThreads = 4,
         defaultThreads = 2,
