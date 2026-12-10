@@ -23,7 +23,7 @@ data class StagedTranslationOutcome(
  * Executes explicit 1-stage (en -> ar) or 2-stage (src -> en -> ar) translation.
  * Preserves Stage 1 English intermediate text if Stage 2 fails so retries do not repeat Stage 1 or ASR.
  */
-class TranslationPipeline(private val engine: TranslationEngine) {
+class TranslationPipeline(private val engine: TranslationEngine, private val clockNs: () -> Long = System::nanoTime) {
     // Never download language packs silently while video processing is active.
     // Cache readiness for one sequential translation pipeline/job.
     private val readyPairs = mutableSetOf<Pair<String, String>>()
@@ -52,7 +52,7 @@ class TranslationPipeline(private val engine: TranslationEngine) {
     ): Result<TranslationResult> {
         val pair = source to target
         if (pair !in readyPairs) {
-            val packStarted = System.nanoTime()
+            val packStarted = clockNs()
             packChecks++
             val ready = try {
                 withTimeoutOrNull(10_000L) { engine.isPackInstalled(source, target) }
@@ -61,7 +61,7 @@ class TranslationPipeline(private val engine: TranslationEngine) {
             } catch (t: Throwable) {
                 return Result.failure(IllegalStateException("TRANSLATION_PACK_CHECK_FAILED: ${t.message}", t))
             } finally {
-                packCheckNs += (System.nanoTime() - packStarted).coerceAtLeast(0L)
+                packCheckNs += (clockNs() - packStarted).coerceAtLeast(0L)
             }
             if (ready == null) {
                 return Result.failure(IllegalStateException("TRANSLATION_PACK_CHECK_TIMEOUT: $source->$target"))
@@ -83,7 +83,7 @@ class TranslationPipeline(private val engine: TranslationEngine) {
             }
         }
         engineCalls++
-        val engineStarted = System.nanoTime()
+        val engineStarted = clockNs()
         if (target == "en") stage1Calls++ else stage2Calls++
         return try {
             val result = withTimeoutOrNull(60_000L) { engine.translate(segmentId, text, source, target) }
@@ -108,7 +108,7 @@ class TranslationPipeline(private val engine: TranslationEngine) {
         } catch (t: Throwable) {
             Result.failure(IllegalStateException("TRANSLATION_ENGINE_FAILURE: $source->$target: ${t.message}", t))
         } finally {
-            val elapsed = (System.nanoTime() - engineStarted).coerceAtLeast(0L)
+            val elapsed = (clockNs() - engineStarted).coerceAtLeast(0L)
             if (target == "en") stage1Ns += elapsed else stage2Ns += elapsed
         }
     }
