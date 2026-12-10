@@ -1,6 +1,7 @@
 package com.transvibe.app.asr
 
 import com.transvibe.app.nativebridge.NativeWhisperSegment
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -25,7 +26,15 @@ internal object WhisperAutoLanguageRecovery {
         val recovered = mutableListOf<NativeWhisperSegment>()
         for ((first, end) in chunks) {
             currentCoroutineContext().ensureActive()
-            val result = recognizeAuto(samples.copyOfRange(first, end))
+            val result = try {
+                recognizeAuto(samples.copyOfRange(first, end))
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                currentCoroutineContext().ensureActive()
+                onRetry(false)
+                return original
+            }
             currentCoroutineContext().ensureActive()
             val durationMs = (end - first).toLong() / 16L
             if (result.isEmpty() || result.any {
