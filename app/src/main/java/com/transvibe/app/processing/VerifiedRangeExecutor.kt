@@ -3,6 +3,8 @@ package com.transvibe.app.processing
 import com.transvibe.app.domain.AsrEngine
 import com.transvibe.app.diagnostics.ProcessingPerformance
 import com.transvibe.app.diagnostics.PerformanceStage
+import com.transvibe.app.diagnostics.RuntimeDiagnostics
+import com.transvibe.app.diagnostics.RuntimeEvent
 import com.transvibe.app.domain.AudioSegment
 import com.transvibe.app.domain.ModelProfile
 import com.transvibe.app.domain.VadEngine
@@ -47,7 +49,12 @@ internal class VerifiedRangeExecutor(
             val detected = if (vad is SileroVadEngine) {
                 vad.detectWithSource(pcm.samples16k, pcm.firstSampleUs, profile)
             } else VadWindowResult(vad.detectSpeechRegions(pcm.samples16k, pcm.firstSampleUs, profile), false)
-            SpeechWindowAdmission.plan(pcm.samples16k, pcm.firstSampleUs, profile.maxChunkDurationMs, detected)
+            SpeechWindowAdmission.plan(pcm.samples16k, pcm.firstSampleUs, profile.maxChunkDurationMs, detected).also { decision ->
+                RuntimeDiagnostics.record(RuntimeEvent.VAD_WINDOW,
+                    "job=${RuntimeDiagnostics.job(job.jobId)} phase=verified_ranges startUs=${pcm.firstSampleUs}" +
+                        " samples=${pcm.samples16k.size} native=${detected.verifiedNative}" +
+                        " reason=${decision.reason.name} regions=${decision.regions.size}", detailedOnly = true)
+            }
         }
         // Do not certify a negative heuristic or empty ASR as a proven silent range.
         // Until device tests validate VAD negatives, only digital silence may commit zero rows.
@@ -73,11 +80,20 @@ internal class VerifiedRangeExecutor(
                 require(index < Int.MAX_VALUE && endUs > startUs)
                 val audio = AudioSegment(index, startUs, endUs,
                     pcmSamples = pcm.samples16k.copyOfRange(offset, end), vadConfidence = region.confidence)
+                RuntimeDiagnostics.record(RuntimeEvent.ASR_INPUT,
+                    "job=${RuntimeDiagnostics.job(job.jobId)} phase=verified_ranges segment=$index" +
+                        " startUs=$startUs endUs=$endUs samples=${end - offset}" +
+                        " source=${RuntimeDiagnostics.language(job.sourceLanguageSetting)}", detailedOnly = true)
                 val result = try {
                     measured(PerformanceStage.RANGE_ASR) { asr.transcribe(audio, job.sourceLanguageSetting).getOrThrow() }
                 } finally { audio.close() }
                 require(result.engineId == job.actualEngineId && result.modelId == job.actualModelId)
                 val words = result.segments.filter { it.text.isNotBlank() }
+                RuntimeDiagnostics.record(RuntimeEvent.ASR_RESULT,
+                    "job=${RuntimeDiagnostics.job(job.jobId)} phase=verified_ranges segment=$index" +
+                        " audioMs=${(endUs - startUs) / 1000L} results=${words.size}" +
+                        " inferenceMs=${result.inferenceDurationMs} detected=${RuntimeDiagnostics.language(result.detectedLanguage)}",
+                    detailedOnly = true)
                 require(words.isNotEmpty()) { "RANGE_ASR_EMPTY" }
                 require(words.size <= LiveSubtitleRange.MAX_ROWS - segments.size) { "RANGE_ROW_LIMIT" }
                 words.forEachIndexed { order, word ->
@@ -115,6 +131,9 @@ internal class VerifiedRangeExecutor(
         RangeCommitPolicy.validate(job, range.startUs, range.endUs, range.endUs, segments, translations)
         currentCoroutineContext().ensureActive()
         measured(PerformanceStage.RANGE_COMMIT) { commit(job, range, segments.toList(), translations.toList()) }
+        RuntimeDiagnostics.record(RuntimeEvent.RANGE_COMMITTED,
+            "job=${RuntimeDiagnostics.job(job.jobId)} startUs=${range.startUs} endUs=${range.endUs}" +
+                " segments=${segments.size} translations=${translations.size}", detailedOnly = true)
         return segments.size
     }
 
