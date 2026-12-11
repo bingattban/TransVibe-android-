@@ -53,7 +53,8 @@ class ReferenceFieldBenchmarkTest(unittest.TestCase):
                     fixture().replace("audioMs=1000", "audioMs=900"),
                     fixture().replace("3000 PROCESS_END job=1234abcd", "3000 PROCESS_END job=1234abce"),
                     fixture(model="whisper-small"), fixture(source="auto"),
-                    fixture() + "WARNING: Some local diagnostic writes failed.\n"):
+                    fixture() + "WARNING: Some local diagnostic writes failed.\n",
+                    fixture() + "WARNING: Older diagnostic events were discarded by retention.\n"):
             with self.subTest(log=log), self.assertRaises(ValueError):
                 attempt(log, "whisper-base", "en", 1000)
 
