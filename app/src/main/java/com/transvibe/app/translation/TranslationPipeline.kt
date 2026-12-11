@@ -3,6 +3,8 @@ package com.transvibe.app.translation
 import com.transvibe.app.domain.TranslationEngine
 import com.transvibe.app.domain.TranslationResult
 import kotlinx.coroutines.withTimeoutOrNull
+import com.transvibe.app.diagnostics.RuntimeDiagnostics
+import com.transvibe.app.diagnostics.RuntimeEvent
 
 data class StagedTranslationOutcome(
     val segmentId: String,
@@ -50,7 +52,47 @@ class TranslationPipeline(private val engine: TranslationEngine, private val clo
             " stage1Calls=$stage1Calls stage1EngineMs=${stage1Ns / 1_000_000L}" +
             " stage2Calls=$stage2Calls stage2EngineMs=${stage2Ns / 1_000_000L}"
 
+    private var diagnosticJob: String? = null
+    private var diagnosticPhase = "stored_pass"
+    private var diagnosticStep = 0L
+
+    internal fun attachDiagnostics(jobId: String, phase: String) {
+        require(phase in setOf("stored_pass", "progressive", "verified_ranges"))
+        diagnosticJob = RuntimeDiagnostics.job(jobId)
+        diagnosticPhase = phase
+    }
+
     private suspend fun boundedTranslate(
+        segmentId: String, text: String, source: String, target: String
+    ): Result<TranslationResult> {
+        val job = diagnosticJob ?: return translateInternal(segmentId, text, source, target)
+        val step = ++diagnosticStep
+        val started = clockNs()
+        val previousChecks = packChecks
+        val previousCalls = engineCalls
+        val previousHits = cacheHits
+        var status = "THROWN"
+        var code = "UNKNOWN"
+        try {
+            val result = translateInternal(segmentId, text, source, target)
+            status = if (result.isSuccess) "COMPLETED" else "FAILED"
+            code = if (result.isSuccess) "NONE" else TranslationFailureDiagnostic.code(result.exceptionOrNull()?.message)
+            return result
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            status = "CANCELLED"
+            code = "CANCELLED"
+            throw ce
+        } finally {
+            RuntimeDiagnostics.record(RuntimeEvent.TRANSLATION_STEP,
+                "job=$job phase=$diagnosticPhase step=$step" +
+                    " source=${RuntimeDiagnostics.language(source)} target=${RuntimeDiagnostics.language(target)}" +
+                    " outcome=$status code=$code elapsedMs=${(clockNs() - started).coerceAtLeast(0L) / 1_000_000L}" +
+                    " packChecks=${packChecks - previousChecks} engineCalls=${engineCalls - previousCalls}" +
+                    " cacheHits=${cacheHits - previousHits}", detailedOnly = true)
+        }
+    }
+
+    private suspend fun translateInternal(
         segmentId: String, text: String, source: String, target: String
     ): Result<TranslationResult> {
         val pair = source to target
