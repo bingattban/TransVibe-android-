@@ -82,7 +82,7 @@ def single_attempt(log, model, source, expected_ms):
     outcome = end.get("outcome")
     if outcome not in ("COMPLETED", "FAILED", "CANCELLED"):
         raise ValueError("Unknown outcome")
-    result = {"outcome": outcome}
+    result = {"outcome": outcome, "jobToken": job}
     for field in METRICS:
         value = end.get(field, "NA")
         if value == "NA":
@@ -99,11 +99,36 @@ def single_attempt(log, model, source, expected_ms):
         result["rtf"] = None
     return result
 
-def read_text(root, path):
+def read_text(root, path, max_bytes=512 * 1024):
     file = root / path
-    if file.stat().st_size > 512 * 1024:
-        raise ValueError("Input exceeds 512 KiB; use shorter clips")
+    if file.stat().st_size > max_bytes:
+        raise ValueError("Input exceeds allowed size; use shorter clips")
     return file.read_text(encoding="utf-8-sig")
+
+def evidence_texts(data, row):
+    expected = {"schema": 1, "jobToken": row["jobToken"], "model": row["model"],
+                "source": row["source"], "target": "ar", "audioMs": row["audioMs"],
+                "textKind": "saved_machine_cues"}
+    if not isinstance(data, dict) or any(data.get(k) != v for k, v in expected.items()):
+        raise ValueError("Evidence does not match the completed attempt")
+    cues = data["cues"]
+    if not isinstance(cues, list) or len(cues) > 10000:
+        raise ValueError("Invalid evidence cues")
+    originals, translations = [], []
+    previous = (-1, -1)
+    for cue in cues:
+        start, end = cue["startUs"], cue["endUs"]
+        if (type(start) is not int or type(end) is not int or
+                not 0 <= start < end < (row["audioMs"] + 1) * 1000 or
+                (start, end) < previous):
+            raise ValueError("Invalid evidence timestamps")
+        previous = (start, end)
+        original, arabic = cue["original"], cue["arabic"]
+        if not isinstance(original, str) or (arabic is not None and not isinstance(arabic, str)):
+            raise ValueError("Invalid evidence text")
+        originals.append(original)
+        translations.append(arabic or "")
+    return {"transcript": " ".join(originals), "arabic": " ".join(translations)}
 
 def evaluate(manifest, root):
     if manifest.get("schema") != 1:
@@ -127,13 +152,16 @@ def evaluate(manifest, root):
             raise ValueError("Duplicate attempt log")
         used.add(log)
         row = {"clip": clip_id, "model": model, "source": source}
-        row.update(single_attempt(read_text(root, run["log"]), model, source, duration))
+        row.update(single_attempt(read_text(root, run["log"], 2 * 1024 * 1024 + 8192), model, source, duration))
         if row["outcome"] == "COMPLETED":
+            observed = (evidence_texts(json.loads(read_text(root, run["evidence"])), row)
+                        if "evidence" in run else None)
             for prefix, ref_key, output_key in (
                 ("asr", "referenceTranscript", "transcript"),
                 ("ar", "referenceArabic", "arabic"),
             ):
-                metrics = scores(read_text(root, clip[ref_key]), read_text(root, run[output_key]))
+                text = observed[output_key] if observed is not None else read_text(root, run[output_key])
+                metrics = scores(read_text(root, clip[ref_key]), text)
                 row.update({prefix + "_" + key: value for key, value in metrics.items()})
         rows.append(row)
     if not rows:
