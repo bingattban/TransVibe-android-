@@ -144,6 +144,12 @@ class ProcessingOrchestrator(
         RuntimeDiagnostics.record(RuntimeEvent.RESOURCES,
             "job=${RuntimeDiagnostics.job(jobId)} model=${model.modelId} cores=${device.availableProcessors} threads=${resourcePlan.threads}" +
                 " availableRamMb=${device.availableRamMb ?: "NA"} thermal=${device.thermalStatus ?: "NA"} queueCapacity=${resourcePlan.queueCapacity}")
+        RuntimeDiagnostics.record(RuntimeEvent.JOB_CONFIG,
+            "job=${RuntimeDiagnostics.job(jobId)} model=${model.modelId}" +
+                " profileVersion=${profile.profileVersion} preprocessingVersion=${WhisperSpeechBatching.preprocessingVersion(model.modelId)}" +
+                " maxChunkMs=${profile.maxChunkDurationMs} vadThreshold=${profile.vadThreshold}" +
+                " vadSilenceMs=${profile.vadSilenceMs} vadMinSpeechMs=${profile.vadMinSpeechMs}" +
+                " vadPaddingMs=${profile.vadPaddingMs} beamSize=${profile.beamSize} greedy=${profile.greedyOnly}")
         val asrEngine = asrRouter.createEngineFor(model)
         modelLifecycle.acquireLease(model.modelId)
 
@@ -368,6 +374,7 @@ class ProcessingOrchestrator(
                                     vadFallbackWindows = vadFallbackWindows,
                                     admissionStats = admissionStats,
                                     telemetry = telemetry,
+                                    jobId = jobId,
                                     nextIndex = {
                                         check(chunkIdx < Int.MAX_VALUE) { "ASR_SOURCE_INDEX_EXHAUSTED" }
                                         chunkIdx++
@@ -409,6 +416,7 @@ class ProcessingOrchestrator(
                             vadFallbackWindows = vadFallbackWindows,
                             admissionStats = admissionStats,
                             telemetry = telemetry,
+                            jobId = jobId,
                             nextIndex = {
                                         check(chunkIdx < Int.MAX_VALUE) { "ASR_SOURCE_INDEX_EXHAUSTED" }
                                         chunkIdx++
@@ -738,6 +746,10 @@ class ProcessingOrchestrator(
                 telemetry.sample(force = true)
                 Log.i("TransVibePerf", "job=${jobId.take(8)} model=${model.modelId} threads=${resourcePlan.threads} " +
                     telemetry.summary(outcome))
+                telemetry.stageDetails().forEach { fields ->
+                    RuntimeDiagnostics.record(RuntimeEvent.STAGE_SUMMARY,
+                        "job=${RuntimeDiagnostics.job(jobId)} " + fields)
+                }
                 RuntimeDiagnostics.record(RuntimeEvent.PROCESS_END,
                     "job=${RuntimeDiagnostics.job(jobId)} model=${model.modelId} threads=${resourcePlan.threads} " +
                         telemetry.summary(outcome))
@@ -756,6 +768,7 @@ class ProcessingOrchestrator(
         vadFallbackWindows: AtomicInteger,
         admissionStats: SpeechAdmissionStats,
         telemetry: ProcessingPerformance,
+        jobId: String,
         nextIndex: () -> Int
     ) {
         val (result, decision) = telemetry.measure(PerformanceStage.VAD) {
@@ -774,6 +787,10 @@ class ProcessingOrchestrator(
         }
         val grouped = WhisperSpeechBatching.group(profile.modelId, decision.regions, profile.maxChunkDurationMs, sourceLang)
         admissionStats.recordGrouping(decision.regions.size, grouped.size)
+        RuntimeDiagnostics.record(RuntimeEvent.VAD_WINDOW,
+            "job=${RuntimeDiagnostics.job(jobId)} startUs=$baseStartUs samples=${pcm.size}" +
+                " native=${result.verifiedNative} reason=${decision.reason.name}" +
+                " regions=${decision.regions.size} grouped=${grouped.size}", detailedOnly = true)
         for (region in grouped) {
             val startSample = Timebase.microsToSamples(region.startUs - baseStartUs).toInt().coerceIn(0, pcm.size)
             val endSample = Timebase.microsToSamples(region.endUs - baseStartUs).toInt().coerceIn(startSample, pcm.size)
@@ -837,7 +854,9 @@ class ProcessingOrchestrator(
             transcriptDao.getTranslationsForJob(jobId, targetLang).associateBy { it.segmentId }
         } else emptyMap()
         var reusedCount = 0
-        val pipeline = session?.pipeline ?: TranslationPipeline(translationEngine)
+        val pipeline = session?.pipeline ?: TranslationPipeline(translationEngine).also {
+            it.attachDiagnostics(jobId, "stored_pass")
+        }
         val translationStartedMs = android.os.SystemClock.elapsedRealtime()
         var persistMs = 0L
         val checkpoint = RecoverableCheckpoint<TranslationEntity>(16) { rows ->
@@ -937,7 +956,7 @@ class ProcessingOrchestrator(
     }
 
     private inner class TranslationBatchSession(val jobId: String, val phase: String) {
-        val pipeline = TranslationPipeline(translationEngine)
+        val pipeline = TranslationPipeline(translationEngine).also { it.attachDiagnostics(jobId, phase) }
         val leasedPacks = mutableSetOf<String>()
         val startedMs = android.os.SystemClock.elapsedRealtime()
         var batchMs = 0L
