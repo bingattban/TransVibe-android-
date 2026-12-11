@@ -104,5 +104,68 @@ class ReferenceFieldBenchmarkTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 evaluate(manifest, root)
 
+    def test_summary_separates_cohorts_models_clips_and_source_modes(self):
+        base = {"cohort": "phone-cold", "clip": "english-1",
+                "source": "en", "model": "whisper-base", "outcome": "FAILED"}
+        rows = [base, dict(base, cohort="phone-warm"), dict(base, source="auto"),
+                dict(base, model="whisper-small"), dict(base, clip="english-2")]
+        result = M["summarize"](rows)
+        self.assertEqual(5, len(result))
+        self.assertTrue(all(r["attempts"] == 1 and r["failed"] == 1 for r in result))
+        self.assertTrue(all(r["wallMs_median"] is None and r["asr_wer"] is None for r in result))
+        self.assertTrue(all(r["repetitionStatus"] == "INSUFFICIENT_COMPLETED" for r in result))
+
+    def test_summary_keeps_failure_counts_and_missing_metrics(self):
+        base = {"cohort": "phone-cold", "clip": "english-1",
+                "source": "en", "model": "whisper-base"}
+        success = dict(base, outcome="COMPLETED", wallMs=1000, rtf=1.0,
+                       sampledPssMaxKb=100, firstPlayableMs=None)
+        for prefix in ("asr", "ar"):
+            success.update({prefix + "_" + k: v for k, v in
+                            scores("one two", "one").items()})
+        second = dict(success, wallMs=3000, rtf=3.0, sampledPssMaxKb=200,
+                      firstPlayableMs=500, asr_wordEdits=3, asr_referenceWords=4)
+        third = dict(success, wallMs=2000, rtf=2.0, sampledPssMaxKb=None,
+                     firstPlayableMs=700, asr_wordEdits=0, asr_referenceWords=2)
+        row = M["summarize"]([success, second, third, dict(base, outcome="FAILED", wallMs=1),
+                              dict(base, outcome="CANCELLED", wallMs=1)])[0]
+        self.assertEqual((5, 3, 1, 1), tuple(row[k] for k in
+                         ("attempts", "completed", "failed", "cancelled")))
+        self.assertEqual(0.6, row["completionRate"])
+        self.assertEqual(2000, row["wallMs_median"])
+        self.assertEqual(3000, row["wallMs_max"])
+        self.assertEqual(2, row["sampledPssMaxKb_n"])
+        self.assertEqual(200, row["sampledPssMaxKb_max"])
+        self.assertEqual(600, row["firstPlayableMs_median"])
+        self.assertEqual(0.5, row["asr_wer"])
+        self.assertEqual("THREE_OR_MORE_COMPLETED", row["repetitionStatus"])
+        self.assertEqual(0, row["rangeAsrMs_n"])
+        self.assertIsNone(row["rangeAsrMs_median"])
+
+    def test_summary_requires_explicit_conditions(self):
+        with self.assertRaises(ValueError):
+            M["summarize"]([{"cohort": None}])
+
+    def test_copied_log_cannot_inflate_repetition_count(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ("a.txt", "copy.txt"):
+                (root / name).write_text(fixture(outcome="FAILED"), encoding="utf-8")
+            run = {"clip": "english-1", "model": "whisper-base", "source": "en",
+                   "cohort": "phone-cold", "log": "a.txt"}
+            manifest = {"schema": 1, "clips": {"english-1": {"language": "en", "audioMs": 1000}},
+                        "runs": [run, dict(run, log="copy.txt")]}
+            with self.assertRaisesRegex(ValueError, "Duplicate attempt log contents"):
+                evaluate(manifest, root)
+
+    def test_all_numeric_processing_end_fields_are_represented(self):
+        import re
+        source = (ROOT / "app/src/main/java/com/transvibe/app/diagnostics/ProcessingPerformance.kt").read_text()
+        fields = set(re.findall(r"\b([A-Za-z][A-Za-z0-9]*)=", source[source.index("fun summary("):]))
+        fields -= {"schema", "outcome", "retry", "fullJobRtf"}
+        self.assertTrue(fields)
+        self.assertEqual(set(), fields - set(M["METRICS"]))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -2,6 +2,8 @@
 """Offline field comparison; only aggregate metrics leave the text inputs."""
 import argparse
 import csv
+import hashlib
+from statistics import median
 import json
 import re
 import sys
@@ -15,7 +17,13 @@ LANGUAGES.update({"moonshine-base-ar": {"ar"}, "moonshine-tiny-en-int8": {"en"},
                   "sensevoice-small-int8": {"zh", "yue", "en", "ja", "ko"}})
 METRICS = ("audioMs", "wallMs", "firstPlayableMs", "asrCallWallMs", "asrAttempts",
            "translationWallMs", "sampledPssMaxKb", "sampledThermalMax", "threads",
-           "rangeAsrMs", "rangeTranslateMs")
+           "rangeAsrMs", "rangeTranslateMs", "inspectMs", "modelOpenMs", "streamWallMs",
+           "packPreflightMs", "producerWallMs", "decodeActiveMs", "resampleMs", "vadMs",
+           "asrPersistMs", "finalizeMs", "cleanupMs", "samples", "pcmPeakBytes",
+           "pcmRemainingBytes", "verifiedRangeWallMs", "rangeDecodeActiveMs",
+           "rangeResampleMs", "rangeVadMs", "rangeCommitMs", "priorityRanges",
+           "gapRanges", "committedRangeUs", "asrInputMeasuredCalls", "asrInputAudioUs",
+           "asrInputShortCalls", "asrInputMaxUs")
 
 def normalized(text):
     # Deliberately retain punctuation, diacritics and numbers; no Arabic stemming.
@@ -136,6 +144,7 @@ def evaluate(manifest, root):
     clips = manifest["clips"]
     rows = []
     used = set()
+    used_digests = set()
     for run in manifest["runs"]:
         model, source = run["model"], run["source"]
         clip_id = run["clip"]
@@ -151,8 +160,17 @@ def evaluate(manifest, root):
         if log in used:
             raise ValueError("Duplicate attempt log")
         used.add(log)
-        row = {"clip": clip_id, "model": model, "source": source}
-        row.update(single_attempt(read_text(root, run["log"], 2 * 1024 * 1024 + 8192), model, source, duration))
+        log_text = read_text(root, run["log"], 2 * 1024 * 1024 + 8192)
+        digest = hashlib.sha256(log_text.encode("utf-8")).digest()
+        if digest in used_digests:
+            raise ValueError("Duplicate attempt log contents")
+        used_digests.add(digest)
+        cohort = run.get("cohort")
+        if cohort is not None and (not isinstance(cohort, str) or
+                                   not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", cohort)):
+            raise ValueError("Invalid cohort label")
+        row = {"clip": clip_id, "model": model, "source": source, "cohort": cohort}
+        row.update(single_attempt(log_text, model, source, duration))
         if row["outcome"] == "COMPLETED":
             observed = (evidence_texts(json.loads(read_text(root, run["evidence"])), row)
                         if "evidence" in run else None)
@@ -168,13 +186,53 @@ def evaluate(manifest, root):
         raise ValueError("No attempts")
     return rows
 
+def summarize(rows):
+    """Group only explicitly comparable attempts. Missing data stays missing."""
+    groups = {}
+    for row in rows:
+        if not row.get("cohort"):
+            raise ValueError("Summary requires an explicit cohort for every attempt")
+        key = (row["cohort"], row["clip"], row["source"], row["model"])
+        groups.setdefault(key, []).append(row)
+    result = []
+    for (cohort, clip, source, model), attempts in sorted(groups.items()):
+        completed = [r for r in attempts if r["outcome"] == "COMPLETED"]
+        group = {"cohort": cohort, "clip": clip, "source": source, "model": model,
+                 "attempts": len(attempts), "completed": len(completed),
+                 "failed": sum(r["outcome"] == "FAILED" for r in attempts),
+                 "cancelled": sum(r["outcome"] == "CANCELLED" for r in attempts),
+                 "completionRate": round(len(completed) / len(attempts), 6),
+                 "repetitionStatus": "THREE_OR_MORE_COMPLETED" if len(completed) >= 3
+                                     else "INSUFFICIENT_COMPLETED"}
+        # Weighted lexical error rates from edit counts, not means of percentages.
+        for prefix in ("asr", "ar"):
+            for ratio, edits, total in (("wer", "wordEdits", "referenceWords"),
+                                        ("cer", "charEdits", "referenceChars")):
+                numerator = sum(r[prefix + "_" + edits] for r in completed)
+                denominator = sum(r[prefix + "_" + total] for r in completed)
+                group[prefix + "_" + edits] = numerator
+                group[prefix + "_" + total] = denominator
+                group[prefix + "_" + ratio] = round(numerator / denominator, 6) if denominator else None
+        # Only completed attempts contribute to speed/resource comparison.
+        # Report sample counts beside medians and maxima, including missing measurements.
+        for field in METRICS + ("rtf",):
+            values = [r[field] for r in completed if r.get(field) is not None]
+            group[field + "_n"] = len(values)
+            group[field + "_median"] = median(values) if values else None
+            group[field + "_max"] = max(values) if values else None
+        result.append(group)
+    return result
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
+    parser.add_argument("--summary", action="store_true", help="Group repeated runs by explicit cohort, clip, source and model")
     args = parser.parse_args(argv)
     try:
         data = json.loads(read_text(args.manifest.parent, args.manifest.name))
         rows = evaluate(data, args.manifest.parent)
+        if args.summary:
+            rows = summarize(rows)
     except (OSError, ValueError, KeyError, TypeError) as error:
         # Do not echo input text, private paths or JSON field values.
         print("Benchmark input invalid: check manifest, references and complete fresh logs.",
