@@ -16,7 +16,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
-import kotlin.math.sqrt
+import com.transvibe.app.diagnostics.RuntimeDiagnostics
+import com.transvibe.app.diagnostics.RuntimeEvent
 
 /** Verified optional Silero model, with the original RMS fallback when unavailable.
  * A pinned Sherpa recognizer is reused across independent PCM windows in a job. */
@@ -28,6 +29,13 @@ class SileroVadEngine(private val context: Context? = null) : VadEngine {
     private var activeProfile: ModelProfile? = null
     private var activeModified = -1L
     private var failedThisJob = false
+    private var reportedMode: String? = null
+
+    private fun reportMode(mode: String) {
+        if (reportedMode == mode) return
+        reportedMode = mode
+        RuntimeDiagnostics.record(RuntimeEvent.VAD_MODE, "mode=$mode")
+    }
 
     suspend fun refreshModel() = withContext(Dispatchers.IO) {
         _installed.value = store?.isVerified() == true
@@ -64,11 +72,16 @@ class SileroVadEngine(private val context: Context? = null) : VadEngine {
                     val file = store?.modelFile
                     if (file == null || !file.isFile) {
                         releaseSession()
+                        reportMode("MODEL_MISSING")
                         null
                     } else {
                         if (session == null || activeProfile != profile || activeModified != file.lastModified()) {
                             releaseSession()
-                            require(store?.isVerified() == true) { "Silero model SHA-256 mismatch" }
+                            if (store?.isVerified() != true) {
+                                reportMode("MODEL_UNVERIFIED")
+                                failedThisJob = true
+                                return@synchronized null
+                            }
                             session = createVad(file, profile)
                             activeProfile = profile
                             activeModified = file.lastModified()
@@ -76,19 +89,21 @@ class SileroVadEngine(private val context: Context? = null) : VadEngine {
                         }
                         runSherpaSileroReflection(checkNotNull(session), samples16k, baseOffsetUs, profile) {
                             coroutine.ensureActive()
-                        }
+                        }.also { reportMode("NATIVE_ACTIVE") }
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
                     failedThisJob = true
                     releaseSession()
-                    Log.w("TransVibeVAD", "Silero unavailable; using RMS fallback", error)
+                    reportMode("NATIVE_ERROR")
+                    Log.w("TransVibeVAD", "Silero unavailable; using RMS fallback")
                     null
                 } catch (error: LinkageError) {
                     failedThisJob = true
                     releaseSession()
-                    Log.w("TransVibeVAD", "Sherpa JNI unavailable; using RMS fallback", error)
+                    reportMode("NATIVE_LINKAGE_ERROR")
+                    Log.w("TransVibeVAD", "Sherpa JNI unavailable; using RMS fallback")
                     null
                 }
             }
@@ -168,69 +183,12 @@ class SileroVadEngine(private val context: Context? = null) : VadEngine {
         samples16k: FloatArray,
         baseOffsetUs: Long,
         profile: ModelProfile
-    ): List<SpeechRegion> {
-        val frameSamples = 480
-        val frameDurationUs = Timebase.samplesToMicros(frameSamples.toLong())
-        val silenceFramesNeeded = (profile.vadSilenceMs * 1000L / frameDurationUs).toInt().coerceAtLeast(1)
-        val minSpeechUs = profile.vadMinSpeechMs * 1000L
-        val maxChunkUs = profile.maxChunkDurationMs * 1000L
-        val paddingUs = profile.vadPaddingMs * 1000L
-
-        val regions = mutableListOf<SpeechRegion>()
-        var inSpeech = false
-        var speechStartUs = baseOffsetUs
-        var lastSpeechUs = baseOffsetUs
-        var silentFrames = 0
-        val energyThreshold = 0.012f * (profile.vadThreshold / 0.5f).coerceIn(0.4f, 1.8f)
-
-        var offset = 0
-        while (offset < samples16k.size) {
-            val end = (offset + frameSamples).coerceAtMost(samples16k.size)
-            var sumSq = 0.0
-            for (i in offset until end) {
-                val s = samples16k[i]
-                sumSq += s * s
-            }
-            val rms = sqrt(sumSq / (end - offset).coerceAtLeast(1)).toFloat()
-            val frameStartUs = baseOffsetUs + Timebase.samplesToMicros(offset.toLong())
-            val frameEndUs = baseOffsetUs + Timebase.samplesToMicros(end.toLong())
-
-            if (rms >= energyThreshold) {
-                if (!inSpeech) {
-                    inSpeech = true
-                    speechStartUs = (frameStartUs - paddingUs).coerceAtLeast(baseOffsetUs)
-                }
-                lastSpeechUs = frameEndUs
-                silentFrames = 0
-                if (frameEndUs - speechStartUs >= maxChunkUs) {
-                    regions.add(SpeechRegion(speechStartUs, frameEndUs, 0.85f))
-                    speechStartUs = (frameEndUs - paddingUs).coerceAtLeast(baseOffsetUs)
-                }
-            } else if (inSpeech) {
-                silentFrames++
-                if (silentFrames >= silenceFramesNeeded) {
-                    val regionEnd = lastSpeechUs + paddingUs
-                    if (regionEnd - speechStartUs >= minSpeechUs) {
-                        regions.add(SpeechRegion(speechStartUs, regionEnd, 0.80f))
-                    }
-                    inSpeech = false
-                    silentFrames = 0
-                }
-            }
-            offset = end
-        }
-        if (inSpeech) {
-            val endTotalUs = baseOffsetUs + Timebase.samplesToMicros(samples16k.size.toLong())
-            if (endTotalUs - speechStartUs >= minSpeechUs) {
-                regions.add(SpeechRegion(speechStartUs, endTotalUs, 0.80f))
-            }
-        }
-        return regions
-    }
+    ): List<SpeechRegion> = RmsSpeechRegions.plan(samples16k, baseOffsetUs, profile)
 
     @Synchronized
     override fun close() {
         releaseSession()
         failedThisJob = false
+        reportedMode = null
     }
 }

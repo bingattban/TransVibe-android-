@@ -26,5 +26,5 @@ internal object WhisperSpeechBatching {
         return grouped
     }
 
-    fun preprocessingVersion(modelId: String): Int = if (modelId.startsWith("whisper-")) 2 else 1
+    fun preprocessingVersion(modelId: String): Int = if (modelId.startsWith("whisper-")) 3 else 2
 }

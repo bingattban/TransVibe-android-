@@ -19,8 +19,10 @@ class FieldRecoveryFixesTest {
         assertEquals(4_000_000L, grouped[0].endUs)
         assertEquals(regions.last(), grouped.last())
         assertEquals(regions, WhisperSpeechBatching.group("sensevoice-small-int8", regions, 20_000L))
-        assertEquals(2, WhisperSpeechBatching.preprocessingVersion("whisper-base"))
-        assertEquals(1, WhisperSpeechBatching.preprocessingVersion("sensevoice-small-int8"))
+        // Shared RMS segmentation changed for every ASR model; old checkpoints
+        // must not be resumed under the new preprocessing contract.
+        assertEquals(3, WhisperSpeechBatching.preprocessingVersion("whisper-base"))
+        assertEquals(2, WhisperSpeechBatching.preprocessingVersion("sensevoice-small-int8"))
     }
 
     @Test fun batchingRespectsModelCapAndNeverDropsRegions() {
