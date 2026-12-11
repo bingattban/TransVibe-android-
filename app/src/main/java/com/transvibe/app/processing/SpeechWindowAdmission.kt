@@ -62,6 +62,8 @@ class SpeechAdmissionStats {
     private val nativeSkippedWindows = AtomicLong()
     private val silentWindows = AtomicLong()
     private val rescueWindows = AtomicLong()
+    private val plannedRegions = AtomicLong()
+    private val groupedRegions = AtomicLong()
 
     fun recordWindow(samples: Int, native: Boolean, reason: SpeechAdmissionReason) {
         inputSamples.addAndGet(samples.toLong())
@@ -74,6 +76,12 @@ class SpeechAdmissionStats {
         }
     }
 
+    fun recordGrouping(before: Int, after: Int) {
+        require(before >= 0 && after in 0..before)
+        plannedRegions.addAndGet(before.toLong())
+        groupedRegions.addAndGet(after.toLong())
+    }
+
     fun recordDispatched(samples: Int) { dispatchedSamples.addAndGet(samples.toLong()) }
 
     fun summary(): String =
@@ -81,5 +89,6 @@ class SpeechAdmissionStats {
         " dispatchedMs=" + Timebase.samplesToMicros(dispatchedSamples.get()) / 1000L +
         " nativeWindows=" + nativeWindows.get() +
         " nativeSkippedWindows=" + nativeSkippedWindows.get() +
-        " silentWindows=" + silentWindows.get() + " rescueWindows=" + rescueWindows.get()
+        " silentWindows=" + silentWindows.get() + " rescueWindows=" + rescueWindows.get() +
+        " plannedRegions=" + plannedRegions.get() + " groupedRegions=" + groupedRegions.get()
 }
