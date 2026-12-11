@@ -17,9 +17,28 @@ class SubtitleExportFilename(unittest.TestCase):
             start = s.index(action)
             end = s.index("modifier = Modifier.weight(1f)", start)
             self.assertIn("enabled = canExport", s[start:end])
-        self.assertEqual(s.count("viewModel.activeJobEntity.value?.jobId == jobId"), 2)
+        # Scope the contract to each subtitle launcher, not the total number of
+        # guards in the entire screen: additional exports must also be job-gated.
+        for launcher, next_marker in (("val srtLauncher =", "val vttLauncher ="),
+                                      ("val vttLauncher =", "    LazyColumn(")):
+            block = s[s.index(launcher):s.index(next_marker, s.index(launcher))]
+            self.assertIn("viewModel.activeJobId.value == jobId", block)
+            self.assertIn("viewModel.activeJobEntity.value?.jobId == jobId", block)
+            self.assertLess(block.index("viewModel.activeJobEntity.value?.jobId == jobId"),
+                            block.index("viewModel.exportSubtitles("))
         self.assertNotIn('launch("transvibe.srt")', s)
         self.assertNotIn('launch("transvibe.vtt")', s)
+
+    def test_evidence_launcher_is_independently_job_gated(self):
+        s = (ROOT / "presentation/screens/ResultsEditorScreen.kt").read_text()
+        block = s[s.index("val evidenceLauncher ="):s.index("val srtLauncher =")]
+        for guard in ("uri != null", "!evidenceBusy",
+                      "viewModel.activeJobId.value == jobId",
+                      "viewModel.activeJobEntity.value?.jobId == jobId"):
+            self.assertLess(block.index(guard), block.index("viewModel.exportFieldEvidence(jobId, uri)"))
+        self.assertIn('CreateDocument("application/json")', block)
+        self.assertIn('exportMedia?.state == "COMPLETED"', s)
+        self.assertIn('exportMedia?.targetLanguageSetting == "ar"', s)
 
 if __name__ == "__main__":
     unittest.main()

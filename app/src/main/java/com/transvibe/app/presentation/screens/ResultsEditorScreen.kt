@@ -45,6 +45,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,6 +83,26 @@ fun ResultsEditorScreen(
     val canExport = exportMedia != null && activeJobId == jobId && cues.isNotEmpty()
     var bilingualExport by remember { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
+    val evidenceScope = rememberCoroutineScope()
+    var evidenceBusy by remember(jobId) { mutableStateOf(false) }
+    var evidenceStatus by remember(jobId) { mutableStateOf<String?>(null) }
+    val evidenceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null && !evidenceBusy && viewModel.activeJobId.value == jobId &&
+            viewModel.activeJobEntity.value?.jobId == jobId) {
+            evidenceBusy = true
+            evidenceStatus = null
+            evidenceScope.launch {
+                try {
+                    val result = viewModel.exportFieldEvidence(jobId, uri)
+                    evidenceStatus = if (result.isSuccess) {
+                        if (isArabic) "تم تصدير أدلة الاختبار." else "Field evidence exported."
+                    } else {
+                        if (isArabic) "تعذر تصدير أدلة الاختبار." else "Field evidence export failed."
+                    }
+                } finally { evidenceBusy = false }
+            }
+        }
+    }
 
     val srtLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-subrip")) { uri ->
         if (uri != null && viewModel.activeJobId.value == jobId && viewModel.activeJobEntity.value?.jobId == jobId) {
@@ -262,6 +284,22 @@ fun ResultsEditorScreen(
                             modifier = Modifier.weight(1f)
                         )
                     }
+
+                    SecondaryActionButton(
+                        text = if (isArabic) "تصدير أدلة الاختبار JSON (يتضمن النصوص)" else "Export field evidence JSON (includes text)",
+                        onClick = { evidenceLauncher.launch("TransVibe_field_evidence.json") },
+                        enabled = !evidenceBusy && activeJobId == jobId && exportMedia?.state == "COMPLETED" &&
+                            exportMedia?.targetLanguageSetting == "ar",
+                        icon = Icons.Rounded.SaveAlt,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = if (isArabic) "يتضمن النص الأصلي والترجمة المحفوظة؛ صدّره قبل إعادة الترجمة وشاركه فقط عند رغبتك."
+                            else "Contains saved original and translated text. Export before retranslation; share only by choice.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant
+                    )
+                    evidenceStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
 
                     PreviewMp4ExportPanel(jobId, viewModel, isArabic, canExport && exportMedia?.state == "COMPLETED")
 

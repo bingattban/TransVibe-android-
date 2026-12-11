@@ -1,6 +1,6 @@
 # Reference field benchmark (eight ASR models)
 
-This is an offline desktop comparison helper, separate from the existing on-device Tiny thread benchmark. It never starts inference, downloads models, modifies projects, or approves a model. It reads manually collected, unedited text references and exported runtime diagnostics. The resulting CSV contains aggregate counts and measurements, not transcript contents. Use Python 3; no third-party packages.
+This is an offline desktop comparison helper, separate from the existing on-device Tiny thread benchmark. It never starts inference, downloads models, modifies projects, or approves a model. It reads reference texts, exported runtime diagnostics and optionally app-exported saved machine cues. The resulting CSV contains aggregate counts and measurements, not transcript contents. Use Python 3; no third-party packages.
 
 ## Collect comparable evidence
 
@@ -81,3 +81,9 @@ An invalid or missing input exits 2 instead of emitting a misleading partial rep
 - Compare like-for-like clip/source/device/build groups. Review failures separately. Do not rank a failed or unsupported run as a fast success. No automatic acceptance, threshold, score weighting or model freeze.
 
 The existing Tiny benchmark and approval flow are unchanged. Unit tests exercise synthetic reference strings and logs only. Actual eight-model accuracy and performance remain a device qualification step.
+
+## App-exported field evidence (recommended)
+
+For a completed Arabic-target job, open Results & Subtitle Editor and select **Export field evidence JSON (includes text)**. Export immediately after processing, before any manual retranslation. This explicitly requested local SAF file contains the saved original and Arabic cue text (not user-edited overrides), cue time bounds, job token, model/engine, model checksum if available, profile/preprocessing versions, source/target and track index. It excludes media URI, title and fingerprint. It is separate from the privacy-safe runtime log. It represents the saved reconciled machine cues, not raw ASR windows or a guarantee that no retranslation previously occurred. Do not share sensitive text unless you choose to.
+
+For completed attempts you may replace the two observed-text file keys `transcript` and `arabic` with `"evidence": "base-en-1-evidence.json"` in a run entry. Keep both reference-text files, the corresponding one-attempt TXT log and the original test conditions. The comparator matches job token, model, languages and duration, validates chronological cue bounds and uses original/Arabic fields separately; null Arabic fields count as missing text, not a substituted original. A matched job token is not proof of identical audio or an unmodified run. The reference text and evidence size cap remains 512 KiB; the diagnostic log input cap now accommodates the two 1 MiB files plus header. Neither file is uploaded automatically. Failed or cancelled jobs use logs as before.
