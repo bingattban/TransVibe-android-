@@ -62,6 +62,23 @@ class ReferenceFieldBenchmarkTest(unittest.TestCase):
         for state in ("FAILED", "CANCELLED"):
             self.assertIsNone(attempt(fixture(outcome=state), "whisper-base", "en", 1000)["rtf"])
 
+    def test_app_evidence_matches_job_and_preserves_missing_text(self):
+        row = {"jobToken": "1234abcd", "model": "whisper-base", "source": "en", "audioMs": 1000}
+        evidence = {"schema": 1, "jobToken": "1234abcd", "model": "whisper-base",
+                    "source": "en", "target": "ar", "audioMs": 1000,
+                    "textKind": "saved_machine_cues",
+                    "cues": [{"startUs": 0, "endUs": 500000, "original": "hello", "arabic": "مرحبا"},
+                             {"startUs": 500000, "endUs": 1000000, "original": "world", "arabic": None}]}
+        parsed = M["evidence_texts"](evidence, row)
+        self.assertEqual("hello world", parsed["transcript"])
+        self.assertEqual("مرحبا", parsed["arabic"].strip())
+        for key, value in (("jobToken", "1234abce"), ("model", "whisper-small"),
+                           ("audioMs", 999), ("textKind", "edited")):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                M["evidence_texts"](dict(evidence, **{key: value}), row)
+        with self.assertRaises(ValueError):
+            M["evidence_texts"](dict(evidence, cues=list(reversed(evidence["cues"]))), row)
+
     def test_manifest_separates_reference_transcript_and_translation(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
