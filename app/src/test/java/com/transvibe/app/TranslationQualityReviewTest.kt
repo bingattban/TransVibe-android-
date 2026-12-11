@@ -30,8 +30,13 @@ class TranslationQualityReviewTest {
     }
 
     @Test fun changedMissingOrRepeatedNumbersAreFlagged() {
-        assertEquals(setOf(TranslationReviewHint.NUMBER_MISMATCH),
+        // A number-only output of a foreign phrase triggers both independent hints.
+        assertEquals(setOf(TranslationReviewHint.NUMBER_MISMATCH, TranslationReviewHint.NO_ARABIC_LETTERS),
             TranslationQualityReview.inspect("12 and 12", "١٢"))
+        // Isolate the repeated-number check with actual Arabic letters present.
+        assertEquals(setOf(TranslationReviewHint.NUMBER_MISMATCH),
+            TranslationQualityReview.inspect("12 and 12", "العدد ١٢"))
+        assertTrue(TranslationQualityReview.inspect("12 and 12", "١٢ و١٢").isEmpty())
         assertEquals(setOf(TranslationReviewHint.NUMBER_MISMATCH),
             TranslationQualityReview.inspect("12 items", "١٣ عنصراً"))
         assertTrue(TranslationQualityReview.inspect("12 then 34", "٣٤ ثم ١٢").isEmpty())
