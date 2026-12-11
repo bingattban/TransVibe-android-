@@ -58,7 +58,7 @@ internal class VerifiedRangeExecutor(
         var index = firstSourceIndex
         val maxSamples = Timebase.microsToSamples(profile.maxChunkDurationMs * 1000L)
             .coerceIn(1L, ProcessingResourcePolicy.MAX_WINDOW_SAMPLES.toLong()).toInt()
-        for (region in WhisperSpeechBatching.group(profile.modelId, admission.regions, profile.maxChunkDurationMs)) {
+        for (region in WhisperSpeechBatching.group(profile.modelId, admission.regions, profile.maxChunkDurationMs, job.sourceLanguageSetting)) {
             val first = Timebase.microsToSamples(region.startUs - pcm.firstSampleUs).toInt()
                 .coerceIn(0, pcm.samples16k.size)
             val last = Timebase.microsToSamples(region.endUs - pcm.firstSampleUs).toInt()
