@@ -8,8 +8,10 @@ class RuntimeDiagnosticsContract(unittest.TestCase):
     def test_persistence_private_and_bounded(self):
         s = (ROOT / "diagnostics/RuntimeLogStore.kt").read_text()
         facade = (ROOT / "diagnostics/RuntimeDiagnostics.kt").read_text()
-        for token in ("128 * 1024", "@Synchronized", "current.renameTo(previous)", "fieldsPattern.matches(fields)", "detailedOnly && !detailed()"):
+        for token in ("1024 * 1024", "@Synchronized", "current.renameTo(previous)", "fieldsPattern.matches(fields)", "detailedOnly && !detailed()"):
             self.assertIn(token, s)
+        self.assertIn("historyTruncated()", facade)
+        self.assertIn("Older diagnostic events were discarded", facade)
         self.assertIn("app.noBackupFilesDir", facade)
         self.assertNotIn("Runtime.getRuntime().exec", facade)
         self.assertIn("catch (_: Exception)", facade)

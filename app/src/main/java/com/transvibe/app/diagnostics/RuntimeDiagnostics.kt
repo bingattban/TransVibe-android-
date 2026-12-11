@@ -39,6 +39,9 @@ internal object RuntimeDiagnostics {
             appendLine("TransVibe runtime diagnostics (redacted)")
             appendLine("Version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) [${BuildConfig.VARIANT_LABEL}]")
             appendLine("Times: Unix milliseconds UTC")
+            appendLine("Detailed logging now: ${requireStore().detailed()}")
+            appendLine("Retention: bounded rolling history; export after each attempt.")
+            if (requireStore().historyTruncated()) appendLine("WARNING: Older diagnostic events were discarded by retention.")
             if (writeFailed) appendLine("WARNING: Some local diagnostic writes failed.")
             append(log)
         }

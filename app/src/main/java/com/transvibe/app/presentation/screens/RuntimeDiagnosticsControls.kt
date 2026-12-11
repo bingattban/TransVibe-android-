@@ -94,8 +94,8 @@ internal fun RuntimeDiagnosticsControls(isArabic: Boolean) {
     }
 
     Text(
-        if (isArabic) "تسجيل محلي محدود الحجم؛ لا يحفظ النصوص المفرغة أو الصوت أو مسارات الفيديو. لا يُرسل أي سجل تلقائياً."
-        else "Bounded local logging. No transcripts, audio or media paths; nothing is sent automatically.",
+        if (isArabic) "تقرير محلي بسعة تصل إلى 2 ميجابايت؛ صدّره بعد كل اختبار. لا يحفظ النصوص أو الصوت أو مسارات الفيديو ولا يُرسل تلقائياً."
+        else "Local report, up to 2 MiB; export after each test. No transcripts, audio or media paths; nothing is sent automatically.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
@@ -107,8 +107,8 @@ internal fun RuntimeDiagnosticsControls(isArabic: Boolean) {
         Column(Modifier.weight(1f)) {
             Text(if (isArabic) "التسجيل التفصيلي" else "Detailed logging")
             Text(
-                if (isArabic) "إحصاءات كل مقطع صوتي. الأخطاء والملخصات تسجل دائماً."
-                else "Per-window audio metrics. Errors and summaries are always recorded.",
+                if (isArabic) "فعّل هذا الخيار قبل الاختبار لتسجيل كل نافذة صوتية وخطوة ترجمة. ملخصات المراحل والأخطاء تسجل دائماً."
+                else "Enable before testing for audio-window and translation-step details. Stage summaries and errors are always recorded.",
                 style = MaterialTheme.typography.bodySmall
             )
         }

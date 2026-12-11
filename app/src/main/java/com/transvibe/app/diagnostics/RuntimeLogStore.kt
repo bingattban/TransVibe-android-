@@ -6,19 +6,21 @@ import java.io.IOException
 internal enum class RuntimeEvent {
     APP_START, PROCESS_START, PROCESS_END, PROCESS_FAILURE, RESOURCES,
     ASR_INPUT, ASR_RESULT, ASR_SUMMARY, VAD_SUMMARY, TRANSLATION_FAILURE,
-    TRANSLATION_SUMMARY, MOONSHINE_RETRY, MOONSHINE_FAILURE, ASR_LANGUAGE_RETRY, VAD_MODE
+    TRANSLATION_SUMMARY, MOONSHINE_RETRY, MOONSHINE_FAILURE, ASR_LANGUAGE_RETRY, VAD_MODE,
+    STAGE_SUMMARY, JOB_CONFIG, VAD_WINDOW, TRANSLATION_STEP, RANGE_COMMITTED
 }
 
 /** Bounded private storage for audited structured events only. */
 internal class RuntimeLogStore(
     private val directory: File,
-    private val maxFileBytes: Int = 128 * 1024,
+    private val maxFileBytes: Int = 1024 * 1024,
     private val clock: () -> Long = System::currentTimeMillis
 ) {
     init { require(maxFileBytes >= 1024) }
     private val current = File(directory, "current.txt")
     private val previous = File(directory, "previous.txt")
     private val detailFlag = File(directory, "detailed.enabled")
+    private val rotationFlag = File(directory, "history.truncated")
     private val fieldsPattern = Regex("[A-Za-z][A-Za-z0-9_]*=[A-Za-z0-9_.+-]{1,96}( [A-Za-z][A-Za-z0-9_]*=[A-Za-z0-9_.+-]{1,96})*")
 
     private fun prepare() {
@@ -44,11 +46,17 @@ internal class RuntimeLogStore(
         require(bytes.size <= maxFileBytes)
         prepare()
         if (current.length() + bytes.size > maxFileBytes) {
-            if (previous.exists() && !previous.delete()) throw IOException("Cannot rotate diagnostics")
+            if (previous.exists()) {
+                rotationFlag.writeText("1")
+                if (!previous.delete()) throw IOException("Cannot rotate diagnostics")
+            }
             if (!current.renameTo(previous)) throw IOException("Cannot rotate diagnostics")
         }
         current.appendBytes(bytes)
     }
+
+    @Synchronized
+    fun historyTruncated(): Boolean = rotationFlag.isFile
 
     @Synchronized
     fun snapshot(): String = buildString {
@@ -65,7 +73,7 @@ internal class RuntimeLogStore(
 
     @Synchronized
     fun clear() {
-        for (file in listOf(previous, current)) {
+        for (file in listOf(previous, current, rotationFlag)) {
             if (file.exists() && !file.delete()) throw IOException("Cannot clear diagnostics")
         }
     }

@@ -49,8 +49,9 @@ def scores(reference, observed):
             "referenceChars": len(chars), "cer": round(cd / len(chars), 6)}
 
 def single_attempt(log, model, source, expected_ms):
-    if "WARNING: Some local diagnostic writes failed." in log:
-        raise ValueError("Diagnostic write failure; collect another log")
+    if ("WARNING: Some local diagnostic writes failed." in log or
+            "WARNING: Older diagnostic events were discarded by retention." in log):
+        raise ValueError("Diagnostic history incomplete; collect another log")
     events = {"PROCESS_START": [], "PROCESS_END": []}
     for line in log.splitlines():
         parts = line.split()

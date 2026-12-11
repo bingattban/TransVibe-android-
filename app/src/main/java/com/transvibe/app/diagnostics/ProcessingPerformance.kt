@@ -1,6 +1,7 @@
 package com.transvibe.app.diagnostics
 
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 
 internal enum class PerformanceStage { INSPECT, MODEL_OPEN, STREAM, ASR, TRANSLATE, VERIFIED_RANGES, PACK_PREFLIGHT, PRODUCER, DECODE, RESAMPLE, VAD, ASR_PERSIST, FINALIZE, CLEANUP, RANGE_DECODE, RANGE_RESAMPLE, RANGE_VAD, RANGE_ASR, RANGE_TRANSLATE, RANGE_COMMIT }
 internal enum class PerformanceOutcome { COMPLETED, FAILED, CANCELLED }
@@ -15,6 +16,11 @@ internal class ProcessingPerformance(
 ) {
     private val started = clockMs()
     private val stages = mutableMapOf<PerformanceStage, Long>()
+    private data class StageStats(var calls: Long = 0, var minMs: Long = Long.MAX_VALUE,
+        var maxMs: Long = 0, var returned: Long = 0, var thrown: Long = 0,
+        var cancelled: Long = 0, var observed: Long = 0)
+    private enum class Observation { RETURNED, THROWN, CANCELLED, OBSERVED }
+    private val stageStats = mutableMapOf<PerformanceStage, StageStats>()
     private var lastSample: Long? = null
     private var sampledPss: Long? = null
     private var sampledThermal: Int? = null
@@ -69,13 +75,47 @@ internal class ProcessingPerformance(
 
     @Synchronized
     fun recordElapsed(stage: PerformanceStage, elapsedMs: Long) {
-        stages[stage] = (stages[stage] ?: 0L) + elapsedMs.coerceAtLeast(0L)
+        observe(stage, elapsedMs, Observation.OBSERVED)
+    }
+
+    @Synchronized
+    private fun observe(stage: PerformanceStage, elapsedMs: Long, observation: Observation) {
+        val ms = elapsedMs.coerceAtLeast(0L)
+        stages[stage] = (stages[stage] ?: 0L) + ms
+        val stats = stageStats.getOrPut(stage) { StageStats() }
+        stats.calls++
+        stats.minMs = minOf(stats.minMs, ms)
+        stats.maxMs = maxOf(stats.maxMs, ms)
+        when (observation) {
+            Observation.RETURNED -> stats.returned++
+            Observation.THROWN -> stats.thrown++
+            Observation.CANCELLED -> stats.cancelled++
+            Observation.OBSERVED -> stats.observed++
+        }
         if (stage == PerformanceStage.ASR) attempts++
     }
 
     suspend fun <T> measure(stage: PerformanceStage, block: suspend () -> T): T {
         val start = now()
-        try { return block() } finally { record(stage, start) }
+        var observation = Observation.THROWN
+        try {
+            return block().also { observation = Observation.RETURNED }
+        } catch (ce: CancellationException) {
+            observation = Observation.CANCELLED
+            throw ce
+        } finally {
+            observe(stage, now() - start, observation)
+        }
+    }
+
+    /** RETURNED describes control flow, not success of a Result-valued operation. */
+    @Synchronized
+    fun stageDetails(): List<String> = PerformanceStage.entries.map { stage ->
+        val stats = stageStats[stage]
+        "stage=${stage.name} calls=${stats?.calls ?: 0} totalMs=${stages[stage] ?: "NA"}" +
+            " minMs=${stats?.minMs ?: "NA"} maxMs=${stats?.maxMs ?: "NA"}" +
+            " returned=${stats?.returned ?: 0} thrown=${stats?.thrown ?: 0}" +
+            " cancelled=${stats?.cancelled ?: 0} observed=${stats?.observed ?: 0}"
     }
 
     @Synchronized
