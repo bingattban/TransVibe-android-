@@ -299,6 +299,12 @@ class CoGoFoundationContract(unittest.TestCase):
                 # benchmark freeze state flow. Removing the exact insertion
                 # must reproduce the original source hash byte for byte.
                 content = target.read_text(encoding='utf-8')
+                # Field evidence: reverse only the exact new export method and import.
+                evidence_export = "    // Explicit field-evidence export is a job-scoped read of saved machine cues.\n    suspend fun exportFieldEvidence(jobId: String, uri: Uri): Result<Unit> {\n        return try {\n            val database = container.database\n            val (job, cues) = database.withTransaction {\n                val job = checkNotNull(database.jobDao().getJob(jobId))\n                check(job.state == \"COMPLETED\" && job.targetLanguageSetting == \"ar\")\n                job to container.orchestrator.loadCuesForJob(jobId, job.targetLanguageSetting)\n            }\n            val content = kotlinx.coroutines.withContext(Dispatchers.Default) {\n                com.transvibe.app.diagnostics.FieldEvidenceFormatter.format(job, cues)\n            }\n            container.subtitleExporter.exporter.exportToSaf(uri, content)\n        } catch (ce: kotlinx.coroutines.CancellationException) {\n            throw ce\n        } catch (error: Exception) {\n            Result.failure(error)\n        }\n    }\n\n"
+                evidence_import = "import androidx.room.withTransaction\n"
+                self.assertEqual(content.count(evidence_export), 1, rel)
+                self.assertEqual(content.count(evidence_import), 1, rel)
+                content = content.replace(evidence_export, '', 1).replace(evidence_import, '', 1)
                 # Field diagnostics: reverse only the exact reviewed additions before historical SHA verification.
                 field_changes = [
                     ("import com.transvibe.app.domain.RoutingPolicy\n", ""),
