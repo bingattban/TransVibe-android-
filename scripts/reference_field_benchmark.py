@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Offline field comparison; only aggregate metrics leave the text inputs."""
+import argparse
+import csv
+import json
+import re
+import sys
+import unicodedata
+from pathlib import Path
+
+WHISPER = ("whisper-tiny", "whisper-base", "whisper-small", "whisper-medium",
+           "whisper-large-v3-turbo")
+LANGUAGES = {m: frozenset("auto ar en fr de es tr ur ja ko zh".split()) for m in WHISPER}
+LANGUAGES.update({"moonshine-base-ar": {"ar"}, "moonshine-tiny-en-int8": {"en"},
+                  "sensevoice-small-int8": {"zh", "yue", "en", "ja", "ko"}})
+METRICS = ("audioMs", "wallMs", "firstPlayableMs", "asrCallWallMs", "asrAttempts",
+           "translationWallMs", "sampledPssMaxKb", "sampledThermalMax", "threads",
+           "rangeAsrMs", "rangeTranslateMs")
+
+def normalized(text):
+    # Deliberately retain punctuation, diacritics and numbers; no Arabic stemming.
+    return " ".join(unicodedata.normalize("NFC", text.casefold()).split())
+
+def distance(left, right):
+    # Unit-cost Levenshtein, two rows. Reject unexpectedly large workloads.
+    if len(left) * len(right) > 10_000_000:
+        raise ValueError("Reference comparison too large; use shorter clips")
+    if len(right) > len(left):
+        left, right = right, left
+    row = list(range(len(right) + 1))
+    for i, a in enumerate(left, 1):
+        next_row = [i]
+        for j, b in enumerate(right, 1):
+            next_row.append(min(row[j] + 1, next_row[-1] + 1,
+                                row[j - 1] + (a != b)))
+        row = next_row
+    return row[-1]
+
+def scores(reference, observed):
+    ref, hyp = normalized(reference), normalized(observed)
+    words = ref.split()
+    chars = ref.replace(" ", "")
+    if not words or not chars:
+        raise ValueError("Reference must contain nonblank text")
+    wd = distance(words, hyp.split())
+    cd = distance(chars, hyp.replace(" ", ""))
+    return {"wordEdits": wd, "referenceWords": len(words),
+            "wer": round(wd / len(words), 6), "charEdits": cd,
+            "referenceChars": len(chars), "cer": round(cd / len(chars), 6)}
+
+def single_attempt(log, model, source, expected_ms):
+    if "WARNING: Some local diagnostic writes failed." in log:
+        raise ValueError("Diagnostic write failure; collect another log")
+    events = {"PROCESS_START": [], "PROCESS_END": []}
+    for line in log.splitlines():
+        parts = line.split()
+        if len(parts) < 2 or parts[1] not in events:
+            continue
+        if not parts[0].isdigit():
+            raise ValueError("Invalid diagnostic timestamp")
+        fields = {}
+        for pair in parts[2:]:
+            key, sep, value = pair.partition("=")
+            if not sep or key in fields:
+                raise ValueError("Invalid diagnostic fields")
+            fields[key] = value
+        events[parts[1]].append((int(parts[0]), fields))
+    if any(len(items) != 1 for items in events.values()):
+        raise ValueError("Use one fresh attempt per exported log")
+    started, start = events["PROCESS_START"][0]
+    ended, end = events["PROCESS_END"][0]
+    job = start.get("job", "")
+    if not re.fullmatch("[0-9a-fA-F]{8}", job) or job != end.get("job") or ended < started:
+        raise ValueError("Unmatched attempt")
+    if start.get("model") != model or end.get("model") != model:
+        raise ValueError("Model mismatch")
+    if start.get("source") != source or start.get("target") != "ar":
+        raise ValueError("Language mismatch")
+    if end.get("schema") != "1" or end.get("retry") != "false":
+        raise ValueError("Unsupported schema or resumed attempt")
+    outcome = end.get("outcome")
+    if outcome not in ("COMPLETED", "FAILED", "CANCELLED"):
+        raise ValueError("Unknown outcome")
+    result = {"outcome": outcome}
+    for field in METRICS:
+        value = end.get(field, "NA")
+        if value == "NA":
+            result[field] = None
+        elif re.fullmatch("[0-9]+", value):
+            result[field] = int(value)
+        else:
+            raise ValueError("Invalid numeric metric")
+    if outcome == "COMPLETED":
+        if result["audioMs"] != expected_ms or not result["wallMs"]:
+            raise ValueError("Duration mismatch or missing wall time")
+        result["rtf"] = round(result["wallMs"] / expected_ms, 6)
+    else:
+        result["rtf"] = None
+    return result
+
+def read_text(root, path):
+    file = root / path
+    if file.stat().st_size > 512 * 1024:
+        raise ValueError("Input exceeds 512 KiB; use shorter clips")
+    return file.read_text(encoding="utf-8-sig")
+
+def evaluate(manifest, root):
+    if manifest.get("schema") != 1:
+        raise ValueError("Unsupported manifest schema")
+    clips = manifest["clips"]
+    rows = []
+    used = set()
+    for run in manifest["runs"]:
+        model, source = run["model"], run["source"]
+        clip_id = run["clip"]
+        clip = clips[clip_id]
+        if model not in LANGUAGES or source not in LANGUAGES[model]:
+            raise ValueError("Unsupported model/source combination")
+        if clip["language"] not in LANGUAGES[model] or source not in ("auto", clip["language"]):
+            raise ValueError("Clip language incompatible with model/source")
+        duration = clip["audioMs"]
+        if type(duration) is not int or duration <= 0:
+            raise ValueError("Invalid reference duration")
+        log = (root / run["log"]).resolve()
+        if log in used:
+            raise ValueError("Duplicate attempt log")
+        used.add(log)
+        row = {"clip": clip_id, "model": model, "source": source}
+        row.update(single_attempt(read_text(root, run["log"]), model, source, duration))
+        if row["outcome"] == "COMPLETED":
+            for prefix, ref_key, output_key in (
+                ("asr", "referenceTranscript", "transcript"),
+                ("ar", "referenceArabic", "arabic"),
+            ):
+                metrics = scores(read_text(root, clip[ref_key]), read_text(root, run[output_key]))
+                row.update({prefix + "_" + key: value for key, value in metrics.items()})
+        rows.append(row)
+    if not rows:
+        raise ValueError("No attempts")
+    return rows
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("manifest", type=Path)
+    args = parser.parse_args(argv)
+    try:
+        data = json.loads(read_text(args.manifest.parent, args.manifest.name))
+        rows = evaluate(data, args.manifest.parent)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        # Do not echo input text, private paths or JSON field values.
+        print("Benchmark input invalid: check manifest, references and complete fresh logs.",
+              file=sys.stderr)
+        return 2
+    fields = list(dict.fromkeys(key for row in rows for key in row))
+    writer = csv.DictWriter(sys.stdout, fieldnames=fields, lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(rows)
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main())
