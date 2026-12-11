@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import com.transvibe.app.AppContainer
 import com.transvibe.app.asr.ModelProfiles
 import com.transvibe.app.asr.WhisperEngine
@@ -395,6 +396,26 @@ class TransVibeViewModel(private val container: AppContainer) : ViewModel() {
             container.subtitleExporter.exporter.exportToSaf(uri, content).onFailure { err ->
                 _recoveryError.value = err.message
             }
+        }
+    }
+
+    // Explicit field-evidence export is a job-scoped read of saved machine cues.
+    suspend fun exportFieldEvidence(jobId: String, uri: Uri): Result<Unit> {
+        return try {
+            val database = container.database
+            val (job, cues) = database.withTransaction {
+                val job = checkNotNull(database.jobDao().getJob(jobId))
+                check(job.state == "COMPLETED" && job.targetLanguageSetting == "ar")
+                job to container.orchestrator.loadCuesForJob(jobId, job.targetLanguageSetting)
+            }
+            val content = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                com.transvibe.app.diagnostics.FieldEvidenceFormatter.format(job, cues)
+            }
+            container.subtitleExporter.exporter.exportToSaf(uri, content)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (error: Exception) {
+            Result.failure(error)
         }
     }
 
