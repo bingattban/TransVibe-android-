@@ -930,7 +930,7 @@ class ProcessingOrchestrator(
                         "job=${RuntimeDiagnostics.job(jobId)} phase=stored_pass engineCalls=${pipeline.engineCalls}" +
                             " cacheHits=${pipeline.cacheHits} persistedReused=$reusedCount" +
                             " elapsedMs=${android.os.SystemClock.elapsedRealtime() - translationStartedMs}" +
-                            " translationPersistMs=$persistMs " + pipeline.timingFields())
+                            " translationPersistMs=$persistMs " + pipeline.timingFields() + " " + pipeline.qualityFields())
                 }
             }
         }
@@ -955,7 +955,7 @@ class ProcessingOrchestrator(
                 "job=${RuntimeDiagnostics.job(session.jobId)} phase=${session.phase} engineCalls=${session.pipeline.engineCalls}" +
                     " cacheHits=${session.pipeline.cacheHits} sessionWallMs=${android.os.SystemClock.elapsedRealtime() - session.startedMs}" +
                     " batchMs=${if (session.phase == "progressive") session.batchMs.toString() else "NA"}" +
-                    " translationPersistMs=${if (session.phase == "progressive") session.persistMs.toString() else "NA"} " + session.pipeline.timingFields())
+                    " translationPersistMs=${if (session.phase == "progressive") session.persistMs.toString() else "NA"} " + session.pipeline.timingFields() + " " + session.pipeline.qualityFields())
         }
     }
 

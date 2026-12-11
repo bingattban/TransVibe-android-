@@ -62,6 +62,8 @@ import com.transvibe.app.presentation.components.SecondaryActionButton
 import com.transvibe.app.presentation.theme.LocalStatusColors
 import com.transvibe.app.subtitles.SrtVttExporter
 import com.transvibe.app.subtitles.SubtitleExportFileName
+import com.transvibe.app.translation.TranslationQualityReview
+import com.transvibe.app.translation.TranslationReviewHint
 
 @Composable
 fun ResultsEditorScreen(
@@ -342,6 +344,25 @@ fun ResultsEditorScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = scheme.onSurfaceVariant
                         )
+
+                        val reviewHints = remember(cue.effectiveOriginal, cue.effectiveTranslation) {
+                            TranslationQualityReview.inspect(cue.effectiveOriginal, cue.effectiveTranslation)
+                        }
+                        if (reviewHints.isNotEmpty()) {
+                            Text(
+                                text = (if (isArabic) "للمراجعة: " else "Review: ") +
+                                    reviewHints.joinToString(if (isArabic) "، " else ", ") { hint ->
+                                        when (hint) {
+                                            TranslationReviewHint.MISSING_TEXT -> if (isArabic) "نص الترجمة مفقود" else "Missing translation"
+                                            TranslationReviewHint.UNCHANGED_TEXT -> if (isArabic) "النص مطابق للأصل" else "Unchanged text"
+                                            TranslationReviewHint.NO_ARABIC_LETTERS -> if (isArabic) "لا توجد حروف عربية" else "No Arabic letters"
+                                            TranslationReviewHint.NUMBER_MISMATCH -> if (isArabic) "اختلاف الأرقام" else "Number mismatch"
+                                        }
+                                    },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LocalStatusColors.current.warning
+                            )
+                        }
 
                         OutlinedTextField(
                             value = cue.effectiveTranslation ?: "",
