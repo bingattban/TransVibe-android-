@@ -361,6 +361,7 @@ class ProcessingOrchestrator(
                                     pcm = windowBuf.copyOf(windowCount),
                                     baseStartUs = windowStartUs,
                                     profile = profile,
+                                    sourceLang = sourceLang,
                                     channel = channel,
                                     pcmBudget = pcmBudget,
                                     candidateSegments = candidateSegments,
@@ -401,6 +402,7 @@ class ProcessingOrchestrator(
                             pcm = windowBuf.copyOf(windowCount),
                             baseStartUs = windowStartUs,
                             profile = profile,
+                            sourceLang = sourceLang,
                             channel = channel,
                             pcmBudget = pcmBudget,
                             candidateSegments = candidateSegments,
@@ -747,6 +749,7 @@ class ProcessingOrchestrator(
         pcm: FloatArray,
         baseStartUs: Long,
         profile: com.transvibe.app.domain.ModelProfile,
+        sourceLang: String,
         channel: Channel<ProgressiveWindowItem>,
         pcmBudget: PcmQueueBudget,
         candidateSegments: AtomicInteger,
@@ -769,7 +772,9 @@ class ProcessingOrchestrator(
             vadFallbackWindows.incrementAndGet()
             Log.w("TransVibeASR", "VAD bounded audio rescue: " + decision.reason.name)
         }
-        for (region in WhisperSpeechBatching.group(profile.modelId, decision.regions, profile.maxChunkDurationMs)) {
+        val grouped = WhisperSpeechBatching.group(profile.modelId, decision.regions, profile.maxChunkDurationMs, sourceLang)
+        admissionStats.recordGrouping(decision.regions.size, grouped.size)
+        for (region in grouped) {
             val startSample = Timebase.microsToSamples(region.startUs - baseStartUs).toInt().coerceIn(0, pcm.size)
             val endSample = Timebase.microsToSamples(region.endUs - baseStartUs).toInt().coerceIn(startSample, pcm.size)
             if (endSample - startSample < 1600) continue
