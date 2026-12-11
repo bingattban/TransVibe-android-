@@ -19,6 +19,9 @@ class FieldRecoveryFixes(unittest.TestCase):
         r = (ROOT / "processing/VerifiedRangeExecutor.kt").read_text()
         self.assertIn("WhisperSpeechBatching.group(profile.modelId, decision.regions", s)
         self.assertIn("WhisperSpeechBatching.group(profile.modelId, admission.regions", r)
+        self.assertIn("WhisperSpeechBatching.group(profile.modelId, decision.regions, profile.maxChunkDurationMs, sourceLang)", s)
+        self.assertIn("WhisperSpeechBatching.group(profile.modelId, admission.regions, profile.maxChunkDurationMs, job.sourceLanguageSetting)", r)
+        self.assertIn("admissionStats.recordGrouping(decision.regions.size, grouped.size)", s)
         self.assertEqual(s.count("WhisperSpeechBatching.preprocessingVersion(model.modelId)"), 2)
         self.assertIn("asrEngine.transcribe(seg, sourceLang).getOrThrow()", s)
 
