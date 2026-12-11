@@ -146,7 +146,7 @@ class ProcessingOrchestrator(
                 " availableRamMb=${device.availableRamMb ?: "NA"} thermal=${device.thermalStatus ?: "NA"} queueCapacity=${resourcePlan.queueCapacity}")
         RuntimeDiagnostics.record(RuntimeEvent.JOB_CONFIG,
             "job=${RuntimeDiagnostics.job(jobId)} model=${model.modelId}" +
-                " profileVersion=${profile.profileVersion} preprocessingVersion=${WhisperSpeechBatching.preprocessingVersion(model.modelId)}" +
+                " profileVersion=${profile.profileVersion} preprocessingVersion=${WhisperSpeechBatching.preprocessingVersion(profile.modelId)}" +
                 " maxChunkMs=${profile.maxChunkDurationMs} vadThreshold=${profile.vadThreshold}" +
                 " vadSilenceMs=${profile.vadSilenceMs} vadMinSpeechMs=${profile.vadMinSpeechMs}" +
                 " vadPaddingMs=${profile.vadPaddingMs} beamSize=${profile.beamSize} greedy=${profile.greedyOnly}")
