@@ -17,7 +17,13 @@ LANGUAGES.update({"moonshine-base-ar": {"ar"}, "moonshine-tiny-en-int8": {"en"},
                   "sensevoice-small-int8": {"zh", "yue", "en", "ja", "ko"}})
 METRICS = ("audioMs", "wallMs", "firstPlayableMs", "asrCallWallMs", "asrAttempts",
            "translationWallMs", "sampledPssMaxKb", "sampledThermalMax", "threads",
-           "rangeAsrMs", "rangeTranslateMs")
+           "rangeAsrMs", "rangeTranslateMs", "inspectMs", "modelOpenMs", "streamWallMs",
+           "packPreflightMs", "producerWallMs", "decodeActiveMs", "resampleMs", "vadMs",
+           "asrPersistMs", "finalizeMs", "cleanupMs", "samples", "pcmPeakBytes",
+           "pcmRemainingBytes", "verifiedRangeWallMs", "rangeDecodeActiveMs",
+           "rangeResampleMs", "rangeVadMs", "rangeCommitMs", "priorityRanges",
+           "gapRanges", "committedRangeUs", "asrInputMeasuredCalls", "asrInputAudioUs",
+           "asrInputShortCalls", "asrInputMaxUs")
 
 def normalized(text):
     # Deliberately retain punctuation, diacritics and numbers; no Arabic stemming.
