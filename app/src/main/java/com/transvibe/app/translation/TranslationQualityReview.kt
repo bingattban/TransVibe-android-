@@ -16,7 +16,7 @@ internal object TranslationQualityReview {
     // compare equally. Grouped numbers, spelled-out numbers and dates may need review.
     private fun numbers(text: String): Map<String, Int> =
         Regex("[\\p{Nd}]+").findAll(text).map { match ->
-            match.value.map { Character.digit(it, 10).toString() }.joinToString("")
+            match.value.codePoints().toArray().joinToString("") { Character.digit(it, 10).toString() }
         }.groupingBy { it }.eachCount()
 
     fun inspect(original: String, translated: String?, target: String = "ar"): Set<TranslationReviewHint> {
