@@ -15,8 +15,18 @@ class RuntimeLogStoreTest {
         repeat(120) { store.append(RuntimeEvent.ASR_RESULT, "segment=$it results=1") }
         val reopened = RuntimeLogStore(dir, 1024)
         assertTrue(reopened.snapshot().contains("segment=119"))
+        assertTrue(reopened.historyTruncated())
         assertFalse(reopened.snapshot().contains("segment=0 "))
         assertTrue(dir.listFiles()!!.filter { it.extension == "txt" }.sumOf { it.length() } <= 2048)
+    }
+    @Test fun clearResetsHistoryLossMarker() {
+        val dir = folder.newFolder()
+        val store = RuntimeLogStore(dir, 1024)
+        repeat(150) { store.append(RuntimeEvent.ASR_RESULT, "segment=$it results=1") }
+        assertTrue(store.historyTruncated())
+        store.clear()
+        assertFalse(RuntimeLogStore(dir, 1024).historyTruncated())
+        assertEquals("", store.snapshot())
     }
     @Test fun detailPreferenceSurvivesReopenAndClear() {
         val dir = folder.newFolder()
