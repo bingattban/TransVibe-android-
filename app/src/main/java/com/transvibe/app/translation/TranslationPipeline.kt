@@ -34,6 +34,9 @@ class TranslationPipeline(private val engine: TranslationEngine, private val clo
     var engineCalls: Int = 0
         private set
 
+    private val reviewStats = TranslationReviewStats()
+    internal fun qualityFields(): String = reviewStats.fields()
+
     private var packCheckNs = 0L
     private var stage1Ns = 0L
     private var stage2Ns = 0L
@@ -182,7 +185,7 @@ class TranslationPipeline(private val engine: TranslationEngine, private val clo
                             stage1Status = TranslationStageStatus.FAILED,
                             stage2Status = TranslationStageStatus.PENDING,
                             errorMessage = "Stage 1 (${plan.sourceLang}->en) failed: ${err.message}"
-                        )
+                        ).also { reviewStats.record(originalText, it.finalArabic, targetLang) }
                     }.translatedText
                 }
 
@@ -211,6 +214,6 @@ class TranslationPipeline(private val engine: TranslationEngine, private val clo
                     }
                 )
             }
-        }
+        }.also { reviewStats.record(originalText, it.finalArabic, targetLang) }
     }
 }
